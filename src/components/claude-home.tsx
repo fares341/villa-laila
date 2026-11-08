@@ -216,6 +216,7 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
       vid.muted = true;
       vid.defaultMuted = true;
       if (i === slideIdx && !heroPaused) {
+        if (vid.preload !== 'auto') vid.preload = 'auto';
         vid.currentTime = 0;
         const p = vid.play();
         if (p && typeof p.catch === 'function') {
@@ -787,7 +788,13 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
         <div className="slides">
           {SLIDES.map((s, idx) => (
             <div key={idx} className={`slide ${idx === slideIdx ? 'on' : ''}`}>
-              <img src={s.poster} alt={s.label} fetchPriority={idx === 0 ? 'high' : 'low'} />
+              <img
+                src={s.poster}
+                alt={s.label}
+                fetchPriority={idx === 0 ? 'high' : 'low'}
+                loading={idx === 0 ? 'eager' : 'lazy'}
+                decoding="async"
+              />
               {s.video && (
                 <video
                   ref={(el) => {
@@ -801,7 +808,8 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
                   playsInline
                   loop
                   autoPlay={idx === 0}
-                  preload={idx === 0 ? 'auto' : 'metadata'}
+                  preload={idx === 0 ? 'auto' : 'none'}
+                  poster={s.poster}
                   src={s.video}
                   className="ready"
                   controls={false}

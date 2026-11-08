@@ -10,8 +10,8 @@
   --olive: #505d2c;
   --sand: #f7f1e8;
   --ink: #2b1d14;
-  --f: "Plus Jakarta Sans", "Almarai", "Segoe UI", Tahoma, system-ui, -apple-system, sans-serif;
-  --f-ar: "Almarai", "Plus Jakarta Sans", Tahoma, "Segoe UI", sans-serif;
+  --f: "Plus Jakarta Sans", "Jakarta-Fallback", "Segoe UI", Tahoma, system-ui, -apple-system, sans-serif;
+  --f-ar: "Almarai", "Almarai-Fallback", Tahoma, "Segoe UI", sans-serif;
 }
 
 html { scroll-behavior: smooth; }
