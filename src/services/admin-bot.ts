@@ -101,18 +101,18 @@ async function toAll(text: string, kb?: Kb) {
 
 export const MAIN_MENU_KEYBOARD: ReplyKb = {
   keyboard: [
-    [{ text: '📅 حجوزات اليوم' }, { text: '📋 الحجوزات القادمة' }],
-    [{ text: '🎪 استعراض الفعاليات' }, { text: '➕ فعالية جديدة' }],
-    [{ text: 'ℹ️ المساعدة' }, { text: '❌ إلغاء' }],
+    [{ text: '📊 تقرير الفعاليات' }, { text: '📅 حجوزات اليوم' }],
+    [{ text: '📋 الحجوزات القادمة' }, { text: '🎪 استعراض الفعاليات' }],
+    [{ text: '➕ فعالية جديدة' }, { text: 'ℹ️ المساعدة' }],
   ],
   resize_keyboard: true,
   is_persistent: true,
 };
 
 export const MAIN_INLINE_KB: Kb = [
-  [{ text: '📅 حجوزات اليوم', data: 'cmd:today' }, { text: '📋 الحجوزات القادمة', data: 'cmd:bookings' }],
-  [{ text: '🎪 استعراض الفعاليات', data: 'cmd:events' }, { text: '➕ إنشاء فعالية جديدة', data: 'n:start' }],
-  [{ text: '🌐 فتح الداش بورد بالموقع', url: 'https://villalayla.168.231.81.69.sslip.io/dashboard/events' }],
+  [{ text: '📊 تقرير الفعاليات والمبالغ', data: 'cmd:report' }, { text: '📅 حجوزات اليوم', data: 'cmd:today' }],
+  [{ text: '📋 الحجوزات القادمة', data: 'cmd:bookings' }, { text: '🎪 استعراض الفعاليات', data: 'cmd:events' }],
+  [{ text: '🌐 فتح الداش بورد بالموقع', url: 'https://villalaylahostel.com/dashboard/events' }],
 ];
 
 async function bookingKb(b: any): Promise<Kb> {
@@ -243,6 +243,7 @@ const HELP = [
   '🌿 لوحة تحكم بوت إدارة فعاليات فيلا ليلى',
   '',
   'الأوامر السريعة بالأزرار:',
+  '• 📊 تقرير الفعاليات · إجمالي الحضور والوجبات والمبالغ لكل إيفنت',
   '• 📅 حجوزات اليوم · قائمة حجوزات وتذاكر اليوم',
   '• 📋 الحجوزات القادمة · حجوزات الأيام القادمة',
   '• 🎪 استعراض الفعاليات · تعديل البيانات، الأسعار، الصور والفيديوهات',
@@ -284,14 +285,131 @@ async function eventCard(e: EventRow): Promise<{ text: string; kb: Kb }> {
     tr(e.description, 'ar') ? `\n${tr(e.description, 'ar').slice(0, 500)}` : '',
   ].filter(Boolean).join('\n');
   const kb: Kb = [
-    [{ text: '✏️ تعديل البيانات', data: `e:f:${e.id}` }, { text: '📋 الحجوزات', data: `e:b:${e.id}` }],
+    [{ text: '📊 تقرير وإحصائيات الحجز', data: `rpt:v:${e.id}:` }, { text: '📋 الحجوزات', data: `e:b:${e.id}` }],
+    [{ text: '✏️ تعديل البيانات', data: `e:f:${e.id}` }, { text: '💳 طرق الدفع', data: `e:p:${e.id}` }],
     [{ text: '🖼️ صورة الغلاف', data: `e:m:cover:${e.id}` }, { text: '🌅 شكل صفحة الفعالية', data: `e:m:hero:${e.id}` }],
     [{ text: '🍽️ صور الوجبات', data: `e:m:meal:${e.id}` }, { text: '🎬 فيديو', data: `e:m:video:${e.id}` }],
-    [{ text: '💳 طرق الدفع', data: `e:p:${e.id}` }, { text: '🗑️ حذف وسائط', data: `e:d:${e.id}` }],
+    [{ text: '🗑️ حذف وسائط', data: `e:d:${e.id}` }],
     [{ text: e.active ? '👁️ إخفاء من الموقع' : '🟢 نشر على الموقع', data: `e:a:${e.id}` }, { text: '🌐 فتح بالموقع', url: `${(await ticketUrl({ ticket_code: '' })).replace(/\/tickets\/$/, '')}/events/${e.slug}` }],
     [{ text: '🔙 قائمة الفعاليات', data: 'cmd:events' }, { text: '🏠 الرئيسية', data: 'cmd:help' }],
   ];
   return { text, kb };
+}
+
+async function showReportMenu(chat: string, editMid?: number) {
+  const today = todayCairo();
+  const events = await q<EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE active=true ORDER BY (once_date = $1::date) DESC, sort_order, slug`, [today]);
+  if (!events.length) return adminApi.send(chat, 'مفيش فعاليات نشطة حالياً.');
+
+  const todayEvent = events.find((e) => e.once_date === today || e.recurrence === 'daily');
+  const buttons: Kb = [];
+  if (todayEvent) {
+    buttons.push([{ text: `🌟 تقرير إيفنت اليوم (${tr(todayEvent.title, 'ar') || tr(todayEvent.title, 'en')})`, data: `rpt:v:${todayEvent.id}:${today}` }]);
+  }
+  for (const e of events) {
+    const title = tr(e.title, 'ar') || tr(e.title, 'en');
+    buttons.push([{ text: `📊 ${title}${e.once_date ? ` (${e.once_date})` : ''}`, data: `rpt:v:${e.id}:` }]);
+  }
+  buttons.push([{ text: '🏠 القائمة الرئيسية', data: 'cmd:help' }]);
+
+  const text = '📊 تقارير وإحصائيات الفعاليات:\nاختار الفعالية لعرض تقرير شامل بعدد الحاضرين، الوجبات، والمبالغ المالية بالتفصيل:';
+  if (editMid) return adminApi.edit(chat, editMid, text, buttons).catch(() => adminApi.send(chat, text, buttons));
+  return adminApi.send(chat, text, buttons);
+}
+
+async function showEventReport(chat: string, eventId: string, targetDate?: string, editMid?: number) {
+  const e = await eventRow(eventId);
+  if (!e) return adminApi.send(chat, 'الفعالية مش موجودة.');
+
+  const today = todayCairo();
+  let date = targetDate || '';
+  if (!date) {
+    if (e.once_date) {
+      date = e.once_date;
+    } else {
+      const dRow = (await q<any>(`SELECT event_date FROM event_bookings WHERE event_id=$1 AND status NOT IN ('cancelled','expired') ORDER BY ABS(event_date - $2::date) LIMIT 1`, [eventId, today]))[0];
+      date = dRow?.event_date ? new Date(dRow.event_date).toISOString().slice(0, 10) : today;
+    }
+  }
+
+  const sumRows = await q<any>(`
+    SELECT 
+      count(*)::int as bookings_count,
+      COALESCE(SUM(quantity), 0)::int as total_people,
+      COALESCE(SUM(CASE WHEN dinner THEN quantity ELSE 0 END), 0)::int as total_dinners,
+      COALESCE(SUM(total_cents), 0)::bigint as total_cents,
+      COALESCE(SUM(CASE WHEN status='pay_on_site' THEN total_cents ELSE 0 END), 0)::bigint as onsite_cents,
+      COALESCE(COUNT(CASE WHEN status='pay_on_site' THEN 1 END), 0)::int as onsite_count,
+      COALESCE(SUM(CASE WHEN status='awaiting_payment' THEN total_cents ELSE 0 END), 0)::bigint as awaiting_cents,
+      COALESCE(COUNT(CASE WHEN status='awaiting_payment' THEN 1 END), 0)::int as awaiting_count,
+      COALESCE(SUM(CASE WHEN status='paid' THEN total_cents ELSE 0 END), 0)::bigint as paid_cents,
+      COALESCE(COUNT(CASE WHEN status='paid' THEN 1 END), 0)::int as paid_count,
+      COALESCE(COUNT(CASE WHEN is_hotel_guest THEN 1 END), 0)::int as hotel_guests_count
+    FROM event_bookings
+    WHERE event_id = $1
+      AND event_date = $2
+      AND status NOT IN ('cancelled', 'expired')
+  `, [eventId, date]);
+  const s = sumRows[0] || {};
+
+  const bookings = await q<any>(`
+    SELECT ticket_code, full_name, phone, quantity, total_cents, status, pay_method, dinner, attendees, is_hotel_guest, checked_in_at
+    FROM event_bookings
+    WHERE event_id = $1
+      AND event_date = $2
+      AND status NOT IN ('cancelled', 'expired')
+    ORDER BY created_at ASC
+  `, [eventId, date]);
+
+  const dateFmt = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Cairo' }).format(new Date(date + 'T12:00:00Z'));
+  const isToday = date === today;
+
+  const lines = [
+    `📊 تقرير فعالية: ${tr(e.title, 'ar') || tr(e.title, 'en')}`,
+    `📅 التاريخ: ${dateFmt} ${isToday ? '🟢 (اليوم)' : ''}`,
+    `⏰ الموعد: من ${e.start_time} إلى ${e.end_time}`,
+    `══════════════════════`,
+    `👥 الحضور والأماكن:`,
+    `• إجمالي عدد الحاضرين: ${s.total_people || 0} فرد`,
+    `• إجمالي الحجوزات السارية: ${s.bookings_count || 0} حجز`,
+    `• عدد وجبات العشاء 🍽️: ${s.total_dinners || 0} وجبة`,
+    `• السعة الاستيعابية: ${e.capacity ? `${e.capacity} فرد (المتبقي: ${Math.max(0, e.capacity - (s.total_people || 0))})` : 'مفتوحة'}`,
+    s.hotel_guests_count ? `• حجوزات نزلاء الفندق 🏨: ${s.hotel_guests_count} فرد` : '',
+    ``,
+    `💰 المبالغ المالية:`,
+    `• الإجمالي المتوقع: ${((s.total_cents || 0) / 100).toLocaleString('en-US')} جنيه`,
+    `• الدفع في المكان (Pay on site): ${((s.onsite_cents || 0) / 100).toLocaleString('en-US')} جنيه (${s.onsite_count || 0} حجز)`,
+    `• في انتظار التحويل (InstaPay/أخرى): ${((s.awaiting_cents || 0) / 100).toLocaleString('en-US')} جنيه (${s.awaiting_count || 0} حجز)`,
+    `• مدفوع ومؤكد: ${((s.paid_cents || 0) / 100).toLocaleString('en-US')} جنيه (${s.paid_count || 0} حجز)`,
+    `══════════════════════`,
+  ].filter(Boolean);
+
+  if (bookings.length > 0) {
+    lines.push(`📋 كشف الحضور بالتفصيل:`);
+    bookings.forEach((b: any, idx: number) => {
+      const stLabel = b.status === 'paid' ? '✅ مدفوع' : b.status === 'pay_on_site' ? '💵 دفع بالمكان' : '⏳ مستني دفع';
+      let extra = '';
+      if (b.attendees && Array.isArray(b.attendees) && b.attendees.length) {
+        extra = ' · مرافق: ' + b.attendees.map((a: any) => `${a.name} (${a.phone})`).filter(Boolean).join('، ');
+      }
+      const meal = b.dinner ? ' · 🍽️ عشاء' : '';
+      const guest = b.is_hotel_guest ? ' · 🏨 نزيل' : '';
+      lines.push(`${idx + 1}. ${b.full_name} (${b.quantity} فرد) · ${(b.total_cents / 100).toLocaleString('en-US')} ج [${stLabel}]${guest}${meal}`);
+      if (b.phone) lines.push(`   📞 ${b.phone}${extra}`);
+    });
+  } else {
+    lines.push(`لا توجد حجوزات مسجلة لهذا التاريخ.`);
+  }
+
+  const kb: Kb = [
+    [{ text: '🔄 تحديث التقرير اللحظي', data: `rpt:v:${eventId}:${date}` }],
+    [{ text: '📋 كروت الحجوزات', data: `e:b:${eventId}` }, { text: '🎪 باقي الفعاليات', data: 'cmd:report' }],
+    [{ text: '🏠 القائمة الرئيسية', data: 'cmd:help' }],
+  ];
+
+  const fullText = lines.join('\n');
+  if (editMid) return adminApi.edit(chat, editMid, fullText, kb).catch(() => adminApi.send(chat, fullText, kb));
+  return adminApi.send(chat, fullText, kb);
 }
 
 async function listBookings(chat: string, from: string, to: string, eventId?: string) {
@@ -345,6 +463,7 @@ async function onCallback(chat: string, actor: string, cq: any) {
   await adminApi.answer(cq.id);
 
   if (k === 'cmd') {
+    if (a === 'report') return showReportMenu(chat, mid);
     if (a === 'today') { const t = todayCairo(); return listBookings(chat, t, t); }
     if (a === 'bookings') { const t = todayCairo(); return listBookings(chat, t, plusDays(t, 14)); }
     if (a === 'events') return listEvents(chat);
@@ -353,6 +472,11 @@ async function onCallback(chat: string, actor: string, cq: any) {
       await clearState(chat);
       return adminApi.send(chat, 'تمام، تم الإلغاء والرجوع للقائمة.', MAIN_INLINE_KB, MAIN_MENU_KEYBOARD);
     }
+  }
+
+  if (k === 'rpt') {
+    if (a === 'v') return showEventReport(chat, x, y, mid);
+    if (a === 'm') return showReportMenu(chat, mid);
   }
 
   if (k === 'n') return startNew(chat);
@@ -477,6 +601,17 @@ async function onMessage(chat: string, actor: string, m: any) {
   if (/^\/(start|help)/.test(text) || text === 'ℹ️ المساعدة' || text === 'المساعدة' || text === 'مساعدة') {
     await clearState(chat);
     return sendWelcome(chat);
+  }
+  if (/^\/(report|stats)/.test(text) || text === '📊 تقرير الفعاليات' || text === 'تقرير الفعاليات' || text === 'تقرير' || text === 'التقرير' || text === 'احصائيات') {
+    await clearState(chat);
+    return showReportMenu(chat);
+  }
+  if (/كاريوكي|karaoke/i.test(text)) {
+    await clearState(chat);
+    const karaokeEvent = (await q<EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE slug LIKE '%karaoke%' LIMIT 1`))[0];
+    if (karaokeEvent) {
+      return showEventReport(chat, karaokeEvent.id, karaokeEvent.once_date || todayCairo());
+    }
   }
   // Sign-in code for the Little Hotelier reader: /lhcode 123456
   const lh = text.match(/^\/lhcode\s+([0-9A-Za-z]{4,10})$/);
