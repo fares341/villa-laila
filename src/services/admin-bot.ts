@@ -610,7 +610,16 @@ export async function adminPollLoop(log: (...a: unknown[]) => void) {
         const fresh = await q(`INSERT INTO processed_updates(channel, update_id) VALUES('admin_telegram',$1) ON CONFLICT DO NOTHING RETURNING 1`, [u.update_id]);
         if (fresh.length) await handleAdminUpdate(u).catch((e) => console.error('[admin update]', e));
       }
-    } catch (e) { console.error('[admin poll]', (e as Error).message); await new Promise((r) => setTimeout(r, 5000)); }
+    } catch (e) {
+      const msg = (e as Error).message || '';
+      if (msg.includes('Conflict') || msg.includes('terminated by other getUpdates')) {
+        console.warn('[admin poll] Conflict: another bot instance is polling Telegram with this token. Retrying in 30s...');
+        await new Promise((r) => setTimeout(r, 30_000));
+      } else {
+        console.error('[admin poll]', msg);
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+    }
   }
 }
 

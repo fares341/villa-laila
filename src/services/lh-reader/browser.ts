@@ -27,6 +27,9 @@ export type Captured = { url: string; status: number; json: unknown };
 export async function openBrowser() {
   const { chromium } = await import('playwright-core');
   fs.mkdirSync(PROFILE_DIR, { recursive: true });
+  for (const lock of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+    try { fs.rmSync(path.join(PROFILE_DIR, lock), { force: true }); } catch {}
+  }
   const ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
     executablePath: lhEnv.chromium, headless: true, viewport: { width: 1366, height: 900 }, locale: 'en-GB', timezoneId: 'Africa/Cairo',
     args: ['--no-sandbox', '--disable-dev-shm-usage'],

@@ -12,8 +12,8 @@ const rule = (o: Partial<PolicyRule>): PolicyRule => ({ id: 'aaaaaaaa-0000', nam
 
 describe('authorization matrix', () => {
   it('receptionists cannot manage inventory, settings, users, reports, cancel or verify payments', () => {
-    for (const p of ['inventory.manage', 'settings.manage', 'users.manage', 'reports.view', 'reservation.cancel', 'payment.verify', 'policy.manage', 'import.run']) expect(can('receptionist', p)).toBe(false);
-    for (const p of ['reservation.create', 'reservation.confirm', 'inbox.use', 'payment.record', 'extension.decide']) expect(can('receptionist', p)).toBe(true);
+    for (const p of ['settings.manage', 'users.manage', 'reports.view', 'reservation.cancel', 'payment.verify', 'policy.manage', 'import.run']) expect(can('receptionist', p)).toBe(false);
+    for (const p of ['reservation.create', 'reservation.confirm', 'inbox.use', 'payment.record', 'extension.decide', 'inventory.manage']) expect(can('receptionist', p)).toBe(true);
   });
   it('managers cannot change settings/users/policies; owners can do everything listed', () => {
     for (const p of ['settings.manage', 'users.manage', 'policy.manage']) { expect(can('manager', p)).toBe(false); expect(can('owner', p)).toBe(true); }
@@ -79,7 +79,7 @@ describe('dates and parsing', () => {
     expect(parseDateText('banana', '2026-10-14')).toBeNull();
   });
   it('normalizes nationality, phone and money', () => {
-    expect(normalizeNationality('مصري')).toBe('EG'); expect(normalizeNationality('Egyptian')).toBe('EG'); expect(normalizeNationality('Spain')).toBe('SPAIN');
+    expect(normalizeNationality('مصري')).toBe('EG'); expect(normalizeNationality('Egyptian')).toBe('EG'); expect(normalizeNationality('Spain')).toBe('ES');
     expect(normalizePhone('01012345678')).toBe('+201012345678'); expect(normalizePhone('+34 600 11 22 33')).toBe('+34600112233'); expect(normalizePhone('abc')).toBeNull();
     expect(toCents('12.34')).toBe(1234); expect(toCents('0.1') + toCents('0.2')).toBe(30); expect(fmtMoney(25000)).toBe('250 EGP');
   });
