@@ -13,7 +13,20 @@ export async function generateMetadata(): Promise<Metadata> {
   const base = process.env.PUBLIC_SITE_URL || (local ? process.env.PUBLIC_BASE_URL || 'https://villalaylahostel.com' : `${h.get('x-forwarded-proto')?.split(',')[0] || 'https'}://${host}`);
   let metadataBase: URL | undefined;
   try { metadataBase = new URL(base); } catch { metadataBase = new URL('https://villalaylahostel.com'); }
-  return { metadataBase, title: 'Villa Layla Hostel', description: 'Villa Layla Hostel — Cairo, Egypt', openGraph: { siteName: 'Villa Layla Hostel', type: 'website' } };
+  return {
+    metadataBase,
+    title: 'Villa Layla Hostel',
+    description: 'Villa Layla Hostel — Cairo, Egypt',
+    openGraph: { siteName: 'Villa Layla Hostel', type: 'website' },
+    icons: {
+      icon: [
+        { url: '/favicon.ico', sizes: 'any' },
+        { url: '/favicon-32x32.png', type: 'image/png', sizes: '32x32' },
+        { url: '/favicon-16x16.png', type: 'image/png', sizes: '16x16' },
+      ],
+      apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+    },
+  };
 }
 export const viewport: Viewport = {
   width: 'device-width',
@@ -28,6 +41,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={lang} dir={lang === 'ar' ? 'rtl' : 'ltr'} suppressHydrationWarning>
       <head>
+        <link rel="icon" href="/favicon.ico" sizes="any" />
+        <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
+        <link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         {/* Older phones' browsers (Chrome < 84) have no gap in flex rows: mark them so compat.css adds the spacing. */}
         <script dangerouslySetInnerHTML={{ __html: "(function(){try{var d=document.createElement('div');d.style.display='flex';d.style.flexDirection='column';d.style.rowGap='1px';d.appendChild(document.createElement('div'));d.appendChild(document.createElement('div'));document.documentElement.appendChild(d);var ok=d.scrollHeight===1;d.parentNode.removeChild(d);if(!ok)document.documentElement.className+=' no-flexgap'}catch(e){}})()" }} />
         {/* Direct self-hosted brand fonts with immutable caching */}
