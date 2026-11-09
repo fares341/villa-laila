@@ -196,8 +196,10 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
   fs.mkdirSync(dir, { recursive: true });
   const shot = async (name: string) => { const f = path.join(dir, `${steps.length + 1}-${name}.png`); await page.screenshot({ path: f, fullPage: true }).catch(() => {}); return path.relative(UPLOAD_DIR, f); };
   const finish = async (status: string, message: string, confirmation: string | null = null) => {
-    await q(`UPDATE direct_book_pushes SET status=$2, message=$3, confirmation=COALESCE($4, confirmation), steps=$5, attempts=attempts+1, updated_at=now() WHERE reservation_id=$1`,
-      [reservationId, status, message.slice(0, 500), confirmation, JSON.stringify(steps)]);
+    const isPermanent = status === 'failed' && /unavailable|sold out|not bookable|not listed|refused/i.test(message);
+    const attemptInc = isPermanent ? 99 : 1;
+    await q(`UPDATE direct_book_pushes SET status=$2, message=$3, confirmation=COALESCE($4, confirmation), steps=$5, attempts=attempts+$6, updated_at=now() WHERE reservation_id=$1`,
+      [reservationId, status, message.slice(0, 500), confirmation, JSON.stringify(steps), attemptInc]);
     await audit('direct-book', 'direct_book.' + status, 'reservation', reservationId, { message: message.slice(0, 200), confirmation });
     log(`push ${r?.reference ?? reservationId}: ${status} · ${message}`);
 
@@ -218,8 +220,18 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
     }
     return status;
   };
+
+  // 0. Strict guards against duplicate bookings and invalid entries
   if (!r) return finish('skipped', 'booking not found');
+  if (r.cm_done_at || (r.cm_done_by && r.cm_done_by !== 'none')) {
+    return finish('skipped', `booking already closed in channel manager (cm_done_at: ${r.cm_done_at}, by: ${r.cm_done_by})`);
+  }
+  const existingPush = (await q<any>(`SELECT confirmation, status FROM direct_book_pushes WHERE reservation_id=$1`, [reservationId]))[0];
+  if (existingPush?.confirmation && existingPush.confirmation.startsWith('BBE')) {
+    return finish('skipped', `already confirmed on direct-book with ${existingPush.confirmation}`);
+  }
   if (!['pending', 'confirmed', 'checked_in'].includes(r.status)) return finish('skipped', `booking is ${r.status}`);
+
   const name = directNameFor(r.code);
   if (!name) return finish('failed', `room ${r.code} has no name on direct-book`);
   if (mode === 'on' && !cardSet()) return finish('failed', 'DIRECT_BOOK_CARD_* not set in .env');
@@ -229,46 +241,122 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
   const last = rest.join(' ') || first;
   const addr = r.address ?? {};
   const qty = r.kind === 'dorm' ? Number(r.guests_count) : 1;
+  const checkInStr = String(r.check_in).slice(0, 10);
+  const checkOutStr = String(r.check_out).slice(0, 10);
+
   try {
-    // 1. The room on the availability page, the right number of beds / rooms, then "Book".
-    await page.goto(directBookUrl(String(r.check_in).slice(0, 10), String(r.check_out).slice(0, 10), Number(r.guests_count) || 1), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    // 1. Availability page: open dates, locate room container, select beds/room, then "Book".
+    await page.goto(directBookUrl(checkInStr, checkOutStr, Number(r.guests_count) || 1), { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForFunction(() => /Cost for|are unavailable|Booking summary/.test(document.body?.innerText || ''), null, { timeout: 30000 }).catch(() => {});
     const reject = page.getByRole('button', { name: /reject all/i }).first();
     if (await reject.count()) await reject.click().catch(() => {});
+
     // Match heading for the room
     const h = page.getByRole('heading', { name: new RegExp(name.replace(/[-]/g, '.'), 'i') }).first();
     if (!(await h.count()) || !(await h.isVisible())) {
-      steps.push({ step: 'room', ok: false, note: `"${name}" heading not found or not visible for these dates`, shot: await shot('room') });
-      return finish('failed', `"${name}" is not bookable on direct-book for ${String(r.check_in).slice(0, 10)} → ${String(r.check_out).slice(0, 10)}`);
+      steps.push({ step: 'room', ok: false, note: `"${name}" heading not found or not visible for these dates`, shot: await shot('room-not-found') });
+      return finish('failed', `"${name}" is not listed on direct-book for ${checkInStr} → ${checkOutStr}`);
     }
 
-    const sel = h.locator('xpath=following::*[contains(@role, "combobox")][1]');
-    const selectBtn = h.locator('xpath=following::button[contains(., "Select")][1]');
+    await h.scrollIntoViewIfNeeded().catch(() => {});
+    await page.waitForTimeout(500);
 
-    if (await sel.count() && await sel.isVisible()) {
-      await sel.click();
-      await page.waitForTimeout(400);
-      const opts = page.getByRole('option');
-      const n = await opts.count();
-      let picked = false;
-      for (let i = 0; i < n; i++) {
-        const t = (await opts.nth(i).innerText()).trim();
-        if (new RegExp(`^${qty}\\b`).test(t)) { await opts.nth(i).click(); picked = true; break; }
+    // Locate the room card container enclosing heading h (content-box, room-type, or roomType-XXXX)
+    const cardLoc = h.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " room-type ") or contains(concat(" ", normalize-space(@class), " "), " content-box ") or contains(@id, "roomType")][last()]');
+    const roomContainer = (await cardLoc.count()) > 0 ? cardLoc.first() : h.locator('xpath=ancestor::div[4]');
+
+    // Check if this room card is explicitly marked unavailable
+    const cardText = await roomContainer.evaluate((el: HTMLElement) => el.innerText || '').catch(() => '');
+    const findDatesBtn = roomContainer.locator('button').filter({ hasText: /find available dates/i }).first();
+    const isUnavailable = /are unavailable|not available|sold out/i.test(cardText) || ((await findDatesBtn.count()) > 0 && await findDatesBtn.isVisible());
+
+    if (isUnavailable) {
+      steps.push({ step: 'room', ok: false, note: `"${name}" is marked unavailable / sold out on direct-book for these dates`, shot: await shot('room-unavailable') });
+      await q(`UPDATE direct_prices SET available=false, checked_at=now() WHERE room_code=$1 AND stay_date >= $2::date AND stay_date < $3::date`,
+        [r.code, checkInStr, checkOutStr]).catch(() => {});
+      return finish('failed', `"${name}" is sold out / unavailable on direct-book for ${checkInStr} → ${checkOutStr}`);
+    }
+
+    let selected = false;
+
+    if (r.kind === 'dorm') {
+      // Dorm room: requires selecting quantity (qty beds)
+      let combo = roomContainer.locator('[role="combobox"], input.input-target, select').first();
+      if (!(await combo.count()) || !(await combo.isVisible())) {
+        const expandBtn = roomContainer.locator('button').filter({ hasText: /^select$/i }).first();
+        if (await expandBtn.count() && await expandBtn.isVisible()) {
+          await expandBtn.click({ force: true });
+          await page.waitForTimeout(800);
+          combo = roomContainer.locator('[role="combobox"], input.input-target, select').first();
+        }
       }
-      if (!picked) {
-        steps.push({ step: 'quantity', ok: false, note: `no option for ${qty}`, shot: await shot('quantity') });
-        return finish('failed', `direct-book offers no "${qty}" for ${name}`);
+
+      if (await combo.count() && await combo.isVisible()) {
+        await combo.scrollIntoViewIfNeeded().catch(() => {});
+        await combo.click({ force: true });
+        await page.waitForTimeout(500);
+
+        // Pick quantity option
+        const opts = page.locator('.el-select-dropdown__item, [role="option"], li').filter({ hasText: new RegExp(`^\\s*${qty}\\b`) });
+        if (await opts.count()) {
+          await opts.first().click({ force: true });
+          selected = true;
+        } else {
+          const allOpts = page.getByRole('option');
+          const n = await allOpts.count();
+          for (let i = 0; i < n; i++) {
+            const t = (await allOpts.nth(i).innerText()).trim();
+            if (new RegExp(`^${qty}\\b`).test(t)) {
+              await allOpts.nth(i).click();
+              selected = true;
+              break;
+            }
+          }
+        }
+
+        if (!selected) {
+          steps.push({ step: 'quantity', ok: false, note: `no dropdown option for ${qty} beds`, shot: await shot('quantity') });
+          return finish('failed', `direct-book offers no option for "${qty}" beds in ${name}`);
+        }
+      } else {
+        steps.push({ step: 'room', ok: false, note: `no combobox found inside ${name} container`, shot: await shot('room-no-combo') });
+        return finish('failed', `direct-book offers no combobox for dorm ${name}`);
       }
-    } else if (await selectBtn.count() && await selectBtn.isVisible()) {
-      await selectBtn.click();
-      await page.waitForTimeout(800);
     } else {
-      steps.push({ step: 'room', ok: false, note: `neither combobox nor select button found for ${name}`, shot: await shot('room') });
-      return finish('failed', `direct-book offers neither combobox nor select button for ${name}`);
+      // Private room
+      const alreadySelected = roomContainer.locator('button').filter({ hasText: /^selected$/i }).first();
+      if (await alreadySelected.count() && await alreadySelected.isVisible()) {
+        selected = true;
+      } else {
+        const selectBtn = roomContainer.locator('button').filter({ hasText: /^select$/i }).first();
+        if (await selectBtn.count() && await selectBtn.isVisible()) {
+          await selectBtn.scrollIntoViewIfNeeded().catch(() => {});
+          await selectBtn.click({ force: true });
+          selected = true;
+          await page.waitForTimeout(800);
+        } else {
+          const rateBtn = roomContainer.locator('button').filter({ hasText: /select|book/i }).first();
+          if (await rateBtn.count() && await rateBtn.isVisible()) {
+            await rateBtn.click({ force: true });
+            selected = true;
+            await page.waitForTimeout(800);
+          }
+        }
+      }
+
+      if (!selected) {
+        steps.push({ step: 'room', ok: false, note: `neither "Select" nor "Selected" button found inside ${name} container`, shot: await shot('room-no-select') });
+        return finish('failed', `direct-book offers neither "Select" nor "Selected" button for ${name}`);
+      }
     }
-    await page.waitForTimeout(1200);
+
+    await page.waitForTimeout(1000);
     steps.push({ step: 'room', ok: true, note: `${name} × ${qty}`, shot: await shot('room') });
-    await page.getByRole('button', { name: /^book$/i }).last().click();
+
+    // Click the bottom summary "Book" button to navigate to details step
+    const bookBottomBtn = page.getByRole('button', { name: /^book$/i }).last();
+    await bookBottomBtn.scrollIntoViewIfNeeded().catch(() => {});
+    await bookBottomBtn.click({ force: true });
     await page.waitForURL(/\/book\b/, { timeout: 30000 });
     await page.waitForTimeout(2500);
 

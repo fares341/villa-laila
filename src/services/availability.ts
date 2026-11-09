@@ -61,18 +61,19 @@ export async function availabilityFor(checkIn: string, checkOut: string, guests:
   const direct = await q<any>(`SELECT room_code, count(*)::int n, bool_and(available) ok, min(cancellation) cancellation, min(deposit) deposit
       FROM direct_prices WHERE stay_date >= $1::date AND stay_date < $2::date AND checked_at > now() - interval '2 days' GROUP BY room_code`, [checkIn, checkOut]).catch(() => []);
   const dmap = new Map(direct.map((d: any) => [d.room_code, d]));
+  const nights = nightsBetween(checkIn, checkOut);
   const out: TypeAvailability[] = [];
   for (const t of types) {
     const free = await freeUnits(c, t.id, checkIn, checkOut);
     const dd: any = dmap.get(t.code);
-    const closedOnline = !!dd && !dd.ok;
+    const closedOnline = !!dd && (!dd.ok || dd.n < nights);
     const picked = closedOnline ? null : pickUnits(t.kind, free, guests);
     let perUnit: number | null = null, total: number | null = null, missing = false, demo = false;
     if (picked) {
       try { const qt = await quote(c, t.id, checkIn, checkOut, picked.length); perUnit = qt.perUnitCents; total = qt.totalCents; demo = qt.demo; }
       catch (e) { if (e instanceof BookingError && e.code === 'NO_RATE') missing = true; else throw e; }
     }
-    out.push({ roomTypeId: t.id, code: t.code, kind: t.kind, name: t.name, description: t.description, freeCount: free.length, canFit: !!picked, nights: nightsBetween(checkIn, checkOut), perUnitCents: perUnit, totalCents: total, priceMissing: missing, demoPrice: demo, gender: t.gender, photos: t.photos ?? [], details: t.details ?? {}, terms: dd ? { cancellation: dd.cancellation, deposit: dd.deposit } : null, closedOnline });
+    out.push({ roomTypeId: t.id, code: t.code, kind: t.kind, name: t.name, description: t.description, freeCount: free.length, canFit: !!picked && !missing && perUnit !== null, nights, perUnitCents: perUnit, totalCents: total, priceMissing: missing, demoPrice: demo, gender: t.gender, photos: t.photos ?? [], details: t.details ?? {}, terms: dd ? { cancellation: dd.cancellation, deposit: dd.deposit } : null, closedOnline });
   }
   return out;
 }
