@@ -234,10 +234,10 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
     log(`push ${r?.reference ?? reservationId}: ${status} · ${message}`);
 
     // Authoritative single-point Telegram notification:
-    if (status === 'booked' && confirmation && !/total|email/i.test(confirmation)) {
+    if (status === 'booked') {
       try {
         const { notifyDirectBookResult } = await import('./admin-bot');
-        await notifyDirectBookResult(reservationId, true, confirmation);
+        await notifyDirectBookResult(reservationId, true, confirmation || 'مؤكد في الحساب');
       } catch (e: any) {
         log('Telegram notify error: ' + e?.message);
       }

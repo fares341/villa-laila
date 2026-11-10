@@ -150,9 +150,8 @@ export async function directPricesFor(date: string): Promise<Record<string, { av
  * engine first; Hostelworld (cached) for any room the booking engine has nothing fresh for.
  */
 export async function homeRoomPrices(date: string) {
-  const { readCachedRates, syncHostelworldData, getDefaultRates } = await import('./hostelworld-sync');
-  let hw = readCachedRates()?.rooms;
-  if (!hw) hw = await syncHostelworldData({ dateStart: date, currency: 'USD' }).then((r) => r.rooms).catch(() => getDefaultRates().rooms);
+  const { readCachedRates, getDefaultRates } = await import('./hostelworld-sync');
+  const hw = readCachedRates()?.rooms ?? getDefaultRates().rooms;
   const direct = await directPricesFor(date);
   const out: Record<string, { price: number; currency: string; available: boolean; bedsAvailable: number | null; status: 'available' | 'few_left' | 'sold_out'; source: string }> = {};
   for (const [code, h] of Object.entries(hw ?? {})) out[code] = { price: h.price, currency: h.currency || 'USD', available: h.available, bedsAvailable: h.bedsAvailable, status: h.status, source: 'hostelworld' };

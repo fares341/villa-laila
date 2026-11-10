@@ -591,6 +591,8 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
       filter: 'all',
       img: '/photos/gallery_and_hostel/Sultan_Hassan_Mosque___Madrasa.jpg',
     },
+    /*
+    // Temporarily hidden: Airport pickup card
     {
       t: isAr ? 'توصيل من المطار' : 'Airport pickup',
       d: isAr ? 'ترتيب سريع عبر واتساب' : 'Arranged on WhatsApp',
@@ -598,6 +600,7 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
       filter: 'all',
       img: '/photos/gallery_and_hostel/f3.jpg',
     },
+    */
     {
       t: isAr ? 'إقامة وعمل هادئ' : 'Work & stay',
       d: isAr ? 'واي فاي سريع ومكاتب' : 'Fast Wi-Fi, quiet desks',
@@ -808,7 +811,7 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
                   playsInline
                   loop
                   autoPlay={idx === 0}
-                  preload={idx === 0 ? 'auto' : 'none'}
+                  preload={idx === 0 ? 'metadata' : 'none'}
                   poster={s.poster}
                   src={s.video}
                   className="ready"
@@ -1094,7 +1097,7 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
                     <div className="strip" onClick={() => { setModalRoom({ ...r, effectivePrice, priceFrom, isAvailable, bedsLeft }); setModalPhotoIdx(0); }}>
                       {r.photos.map((p, k) => (
                         isVideo(p)
-                          ? <video key={k} src={p} muted loop playsInline autoPlay={k === 0} preload="metadata" aria-label={`${r.name} video`} />
+                          ? <video key={k} src={p} muted loop playsInline preload="none" aria-label={`${r.name} video`} />
                           : <img key={k} src={p} alt={`${r.name} photo ${k + 1}`} loading="lazy" />
                       ))}
                     </div>
@@ -1490,6 +1493,7 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
                   </svg>
                   {isAr ? 'الاتجاهات على الخريطة' : 'Get directions'}
                 </a>
+                {/* Temporarily hidden: Book airport pickup
                 <a
                   className="btn btn-wa"
                   href={wa(isAr ? 'حجز توصيل من المطار' : 'Airport pickup')}
@@ -1498,6 +1502,7 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
                 >
                   {isAr ? 'حجز استقبال المطار' : 'Book airport pickup'}
                 </a>
+                */}
               </div>
             </div>
 
