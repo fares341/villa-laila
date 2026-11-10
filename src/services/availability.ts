@@ -58,8 +58,22 @@ export async function availabilityFor(checkIn: string, checkOut: string, guests:
   const c = pool() as unknown as Q;
   const types = await q<any>('SELECT * FROM room_types WHERE active ORDER BY sort_order, code');
   // The booking engine decides what can be sold online: a room closed there on any of these nights is not offered.
-  const direct = await q<any>(`SELECT room_code, count(*)::int n, bool_and(available) ok, min(cancellation) cancellation, min(deposit) deposit
-      FROM direct_prices WHERE stay_date >= $1::date AND stay_date < $2::date AND checked_at > now() - interval '2 days' GROUP BY room_code`, [checkIn, checkOut]).catch(() => []);
+  // Use DISTINCT ON to take strictly the latest check for each date and room, preventing historical scrapes from multiplying row counts.
+  const direct = await q<any>(`
+    WITH latest_direct AS (
+      SELECT DISTINCT ON (room_code, stay_date)
+        room_code, stay_date, available, cancellation, deposit
+      FROM direct_prices
+      WHERE stay_date >= $1::date AND stay_date < $2::date
+      ORDER BY room_code, stay_date, checked_at DESC
+    )
+    SELECT room_code,
+           count(*)::int AS n,
+           bool_and(available) AS ok,
+           min(cancellation) AS cancellation,
+           min(deposit) AS deposit
+    FROM latest_direct
+    GROUP BY room_code`, [checkIn, checkOut]).catch(() => []);
   const dmap = new Map(direct.map((d: any) => [d.room_code, d]));
   const nights = nightsBetween(checkIn, checkOut);
   const out: TypeAvailability[] = [];

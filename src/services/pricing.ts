@@ -11,12 +11,13 @@ export type Quote = { nights: number; units: number; lines: NightLine[]; perUnit
  * rate of our own. Never multiplies one night's price across other dates.
  */
 export async function dayRate(c: Q, roomTypeId: string, date: string): Promise<{ cents: number; name: string; source: 'little_hotelier' | 'local_rate' | 'direct_book'; demo: boolean } | null> {
-  // 1. The hostel's own booking engine (direct-book.com), read by the direct-reader in the last 2 days: the price the
+  // 1. The hostel's own booking engine (direct-book.com), read by the direct-reader: the price the
   //    guest would see there, converted to the hostel currency at today's rate.
   const db = await c.query(
     `SELECT d.price_cents, d.currency, d.available, (SELECT value FROM settings WHERE key='currency') hc, (SELECT value FROM settings WHERE key='fx_rates') fx
        FROM direct_prices d JOIN room_types t ON t.code=d.room_code
-      WHERE t.id=$1 AND d.stay_date=$2::date AND d.checked_at > now() - interval '2 days'`,
+      WHERE t.id=$1 AND d.stay_date=$2::date
+      ORDER BY d.checked_at DESC LIMIT 1`,
     [roomTypeId, date]).catch(() => ({ rows: [] as any[] }));
   const dr = db.rows[0];
   if (dr) {

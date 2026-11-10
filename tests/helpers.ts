@@ -3,6 +3,12 @@ import { q, pool } from '@/lib/db';
 export const hasDb = !!process.env.DATABASE_URL;
 
 export async function resetDb() {
+  const url = process.env.DATABASE_URL || '';
+  if (process.env.NODE_ENV === 'production' || !process.env.ALLOW_DB_RESET) {
+    if (!url.includes('test') && !url.includes('5433')) {
+      throw new Error('Refusing to reset non-test database! Set ALLOW_DB_RESET=1 to bypass.');
+    }
+  }
   await q(`TRUNCATE processed_updates, messages, scheduled_messages, tasks, extension_requests, payments, reservation_events, reservation_units, reservations,
     unit_blocks, rates, units, rooms, room_types, conversations, guests, audit_log, settings RESTART IDENTITY CASCADE`);
   await q(`UPDATE policy_rules SET active=false`);
