@@ -141,7 +141,13 @@ export async function readDirectBook(page: any, log: (m: string) => void, max = 
 
 /** Fresh direct-book prices (read in the last 2 days) for one night, by room code. */
 export async function directPricesFor(date: string): Promise<Record<string, { available: boolean; priceCents: number | null; currency: string; cancellation: string | null; deposit: string | null }>> {
-  const rows = await q<any>(`SELECT room_code, available, price_cents, currency, cancellation, deposit FROM direct_prices WHERE stay_date=$1 AND checked_at > now() - interval '2 days'`, [date]).catch(() => []);
+  const rows = await q<any>(`
+    SELECT DISTINCT ON (room_code)
+      room_code, available, price_cents, currency, cancellation, deposit
+    FROM direct_prices
+    WHERE stay_date=$1
+    ORDER BY room_code, checked_at DESC
+  `, [date]).catch(() => []);
   return Object.fromEntries(rows.map((r: any) => [r.room_code, { available: r.available, priceCents: r.price_cents == null ? null : Number(r.price_cents), currency: r.currency, cancellation: r.cancellation, deposit: r.deposit }]));
 }
 
