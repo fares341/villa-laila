@@ -297,25 +297,46 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
         await page.waitForTimeout(500);
 
         // Pick quantity option
-        const opts = page.locator('.el-select-dropdown__item, [role="option"], li').filter({ hasText: new RegExp(`^\\s*${qty}\\b`) });
-        if (await opts.count()) {
-          await opts.first().click({ force: true });
-          selected = true;
-        } else {
-          const allOpts = page.getByRole('option');
-          const n = await allOpts.count();
-          for (let i = 0; i < n; i++) {
-            const t = (await allOpts.nth(i).innerText()).trim();
-            if (new RegExp(`^${qty}\\b`).test(t)) {
-              await allOpts.nth(i).click();
-              selected = true;
-              break;
-            }
+        // Get the specific dropdown menu owned by this combobox via aria-owns
+        const menuId = await combo.getAttribute('aria-owns').catch(() => null);
+        let optClicked = false;
+
+        if (menuId) {
+          const menuOption = page.locator(`#${menuId}`).locator('[role="option"], div, li').filter({ hasText: new RegExp(`^\\s*${qty}\\s*bed`, 'i') }).first();
+          if (await menuOption.count()) {
+            await menuOption.scrollIntoViewIfNeeded().catch(() => {});
+            await menuOption.click({ force: true });
+            optClicked = true;
           }
         }
 
-        if (!selected) {
-          steps.push({ step: 'quantity', ok: false, note: `no dropdown option for ${qty} beds`, shot: await shot('quantity') });
+        if (!optClicked) {
+          // Fallback to visible dropdown content
+          const visibleOpt = page.locator('.dropdown-content:visible, [role="listbox"]:visible').locator('[role="option"], div, li').filter({ hasText: new RegExp(`^\\s*${qty}\\s*bed`, 'i') }).first();
+          if (await visibleOpt.count()) {
+            await visibleOpt.scrollIntoViewIfNeeded().catch(() => {});
+            await visibleOpt.click({ force: true });
+            optClicked = true;
+          }
+        }
+
+        if (!optClicked) {
+          // Fallback: search visible option matching qty
+          const allOpts = page.locator('[role="option"]:visible').filter({ hasText: new RegExp(`^\\s*${qty}\\b`) });
+          if (await allOpts.count()) {
+            await allOpts.first().click({ force: true });
+            optClicked = true;
+          }
+        }
+
+        await page.waitForTimeout(1000);
+
+        // Verify selection
+        const val = await combo.evaluate((el: HTMLInputElement) => el.value || el.innerText || '').catch(() => '');
+        if (optClicked || new RegExp(`^\\s*${qty}\\b`).test(val)) {
+          selected = true;
+        } else {
+          steps.push({ step: 'quantity', ok: false, note: `no dropdown option clicked for ${qty} beds`, shot: await shot('quantity') });
           return finish('failed', `direct-book offers no option for "${qty}" beds in ${name}`);
         }
       } else {
@@ -353,11 +374,34 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
     await page.waitForTimeout(1000);
     steps.push({ step: 'room', ok: true, note: `${name} × ${qty}`, shot: await shot('room') });
 
-    // Click the bottom summary "Book" button to navigate to details step
+    // Wait for the bottom summary "Book" button to become enabled!
+    log('Waiting for bottom Book button to become enabled...');
+    await page.waitForFunction(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      const b = btns.filter(el => /^book$/i.test((el.innerText || '').trim())).pop();
+      return b && !b.disabled;
+    }, null, { timeout: 15000 }).catch(() => {});
+
     const bookBottomBtn = page.getByRole('button', { name: /^book$/i }).last();
     await bookBottomBtn.scrollIntoViewIfNeeded().catch(() => {});
     await bookBottomBtn.click({ force: true });
-    await page.waitForURL(/\/book\b/, { timeout: 30000 });
+
+    // Wait for URL to navigate to /book or form to show "Your details"
+    log('Waiting for navigation to booking form (/book)...');
+    try {
+      await page.waitForURL(/\/book\b/, { timeout: 25000, waitUntil: 'domcontentloaded' });
+    } catch {
+      const onDetails = await page.evaluate(() => /your details|guest details|first name/i.test(document.body.innerText || ''));
+      if (!onDetails) {
+        log('Attempting secondary click on Book button via evaluate...');
+        await page.evaluate(() => {
+          const btns = Array.from(document.querySelectorAll('button'));
+          const b = btns.filter(el => /^book$/i.test((el.innerText || '').trim())).pop();
+          if (b) b.click();
+        });
+        await page.waitForURL(/\/book\b/, { timeout: 15000, waitUntil: 'domcontentloaded' }).catch(() => {});
+      }
+    }
     await page.waitForTimeout(2500);
 
     // 2. Your details.
