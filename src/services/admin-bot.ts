@@ -58,6 +58,10 @@ export const adminApi = {
     const { token } = await getAdminBotConfig(); if (!token) return null;
     return call(token, 'sendMessage', { chat_id: chatId, text: text.slice(0, 4000), reply_markup: markup(kb, replyKb), disable_web_page_preview: true });
   },
+  async delete(chatId: string, messageId: number) {
+    const { token } = await getAdminBotConfig(); if (!token) return null;
+    return call(token, 'deleteMessage', { chat_id: chatId, message_id: messageId }).catch(() => null);
+  },
   async edit(chatId: string, messageId: number, text: string, kb?: Kb) {
     const { token } = await getAdminBotConfig(); if (!token) return null;
     return call(token, 'editMessageText', { chat_id: chatId, message_id: messageId, text: text.slice(0, 4000), reply_markup: markup(kb), disable_web_page_preview: true }).catch(() => adminApi.send(chatId, text, kb));
