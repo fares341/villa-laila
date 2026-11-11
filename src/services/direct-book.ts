@@ -110,14 +110,14 @@ export async function saveNight(date: string, rooms: DirectRoom[]) {
  * `max` pages per pass so the reader stays light.
  */
 export async function readDirectBook(page: any, log: (m: string) => void, max = 24) {
-  const days = Math.min(365, Math.max(14, Number(process.env.DIRECT_BOOK_DAYS || 90)));
+  const days = Math.min(730, Math.max(14, Number(process.env.DIRECT_BOOK_DAYS || 550)));
   const today = todayLocal();
-  const seen = new Map((await q<{ d: string; at: string }>(`SELECT stay_date::text d, min(checked_at)::text at FROM direct_prices WHERE stay_date >= $1 GROUP BY 1`, [today])).map((r) => [r.d, Date.parse(r.at)]));
+  const seen = new Map((await q<{ d: string; at: string }>(`SELECT stay_date::text d, max(checked_at)::text at FROM direct_prices WHERE stay_date >= $1 GROUP BY 1`, [today])).map((r) => [r.d, Date.parse(r.at)]));
   const due: { d: string; never: boolean }[] = [];
   for (let i = 0; i < days; i++) {
     const d = addDays(today, i);
     const at = seen.get(d);
-    if (at == null || Date.now() - at > (i < 14 ? 50 * 60_000 : 12 * 3600_000)) due.push({ d, never: at == null });
+    if (at == null || Date.now() - at > (i < 14 ? 50 * 60_000 : i < 90 ? 6 * 3600_000 : 24 * 3600_000)) due.push({ d, never: at == null });
   }
   // Never-read nights first, then the nearest.
   due.sort((a, b) => Number(b.never) - Number(a.never) || a.d.localeCompare(b.d));
