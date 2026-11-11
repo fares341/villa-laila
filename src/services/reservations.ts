@@ -84,6 +84,26 @@ async function createReservationCore(input: CreateInput) {
       }
 
       const free = await freeUnits(cq, input.roomTypeId, input.checkIn, input.checkOut);
+
+      // Real-time Little Hotelier check: never allow booking a room that is closed or sold out on direct-book
+      if (input.source === 'website') {
+        const dpCheck = await cq.query(
+          `WITH latest_dp AS (
+             SELECT DISTINCT ON (stay_date) available
+             FROM direct_prices
+             WHERE room_code=$1 AND stay_date >= $2::date AND stay_date < $3::date
+             ORDER BY stay_date, checked_at DESC
+           )
+           SELECT count(*)::int AS n, bool_and(available) AS ok FROM latest_dp`,
+          [t.code, input.checkIn, input.checkOut]
+        ).catch(() => ({ rows: [] as any[] }));
+        const nights = nightsBetween(input.checkIn, input.checkOut);
+        const dp = dpCheck.rows[0];
+        if (dp && dp.n > 0 && (!dp.ok || dp.n < nights)) {
+          throw new BookingError('NO_AVAILABILITY', 'This room is closed or no longer available for the selected dates');
+        }
+      }
+
       let picked = pickUnits(t.kind, free, input.guestsCount);
       if (input.unitIds?.length) {
         const chosen = input.unitIds.map((id) => free.find((u) => u.id === id));

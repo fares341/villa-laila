@@ -17,7 +17,24 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase,
     title: 'Villa Layla Hostel',
     description: 'Villa Layla Hostel — Cairo, Egypt',
-    openGraph: { siteName: 'Villa Layla Hostel', type: 'website' },
+    openGraph: {
+      siteName: 'Villa Layla Hostel',
+      type: 'website',
+      images: [
+        {
+          url: 'https://villalaylahostel.com/og-image.jpg?v=20261111',
+          secureUrl: 'https://villalaylahostel.com/og-image.jpg?v=20261111',
+          width: 1200,
+          height: 630,
+          type: 'image/jpeg',
+          alt: 'Villa Layla Hostel — Cairo',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      images: ['https://villalaylahostel.com/og-image.jpg?v=20261111'],
+    },
     icons: {
       icon: [
         { url: '/favicon.ico', sizes: 'any' },

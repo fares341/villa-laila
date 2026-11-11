@@ -173,6 +173,51 @@ export async function menuCopyAction(f: FormData) {
   menuDone('Meal copied', f);
 }
 
+export async function menuAssignMealAction(f: FormData) {
+  const u = await requireUser('events.manage');
+  try {
+    const { assignMealToDay } = await import('@/services/weekly-menu');
+    const weekday = parseInt(String(f.get('weekday')), 10);
+    const mealId = String(f.get('mealId') || '');
+    if (!mealId) throw new Error('Choose a meal from the library');
+    await assignMealToDay(weekday, mealId, u.email, mealIn(f));
+  } catch (e) { fail(e, menuBack(f)); }
+  menuDone('Meal assigned to weekday', f);
+}
+
+export async function menuSaveLibraryMealAction(f: FormData) {
+  const u = await requireUser('events.manage');
+  try {
+    const { saveLibraryMeal } = await import('@/services/weekly-menu');
+    const mealId = String(f.get('mealId') || '') || null;
+    const assignRaw = f.get('assignWeekday');
+    const assignWd = assignRaw !== null && assignRaw !== '' && assignRaw !== undefined ? parseInt(String(assignRaw), 10) : null;
+    await saveLibraryMeal(mealId, {
+      titleAr: String(f.get('titleAr') || ''),
+      titleEn: String(f.get('titleEn') || ''),
+      dishesAr: String(f.get('dishesAr') || ''),
+      dishesEn: String(f.get('dishesEn') || ''),
+      descAr: String(f.get('descAr') || ''),
+      descEn: String(f.get('descEn') || ''),
+      photo: await photoOf(f.get('photo')),
+      imageUrl: String(f.get('imageUrl') || '') || null,
+      assignWeekday: assignWd,
+    }, u.email, mealIn(f));
+  } catch (e) { fail(e, menuBack(f)); }
+  menuDone('Meal saved to library', f);
+}
+
+export async function menuDeleteLibraryMealAction(f: FormData) {
+  const u = await requireUser('events.manage');
+  try {
+    const { deleteLibraryMeal } = await import('@/services/weekly-menu');
+    const mealId = String(f.get('mealId') || '');
+    if (!mealId) throw new Error('Missing meal ID');
+    await deleteLibraryMeal(mealId, u.email);
+  } catch (e) { fail(e, menuBack(f)); }
+  menuDone('Meal removed from library', f);
+}
+
 export async function menuImportAction(f: FormData) {
   const u = await requireUser('events.manage');
   let msg = '';

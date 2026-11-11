@@ -6,6 +6,9 @@ export function ogImages(src: string | null | undefined, alt = '') {
   if (!src) return [];
   // Photos on another site: give them as they are.
   if (/^https?:\/\//i.test(src)) return [{ url: src, alt }];
+  if (src === '/og-image.jpg' || src === '/og-image.png') {
+    return [{ url: src, secureUrl: src, width: 1200, height: 630, type: 'image/jpeg', alt }];
+  }
   const url = `/og/${Buffer.from(src, 'utf8').toString('base64url')}.jpg`;
   return [{ url, secureUrl: url, width: 1200, height: 630, type: 'image/jpeg', alt }];
 }
@@ -21,5 +24,5 @@ export async function eventShareImage(ev: { id: string; image?: string | null })
     const m = (await q<any>(`SELECT id, url FROM event_media WHERE event_id=$1 AND kind IN ('hero','meal') AND coalesce(mime,'') LIKE 'image/%' ORDER BY (kind='hero') DESC, sort_order, created_at LIMIT 1`, [ev.id]))[0];
     if (m) return m.url || `/api/media/event-media/${m.id}`;
   } catch { /* no photos */ }
-  return '/photos/hero-02-poster.jpg';
+  return '/og-image.jpg';
 }

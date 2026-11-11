@@ -10,7 +10,18 @@ import { BookingError } from './errors';
 export type Loc = { ar?: string; en?: string };
 export type Meal = 'dinner' | 'breakfast';
 export const mealOf = (x: unknown): Meal => (x === 'breakfast' ? 'breakfast' : 'dinner');
-export type DayMenu = { weekday: number; title: Loc; dishes: Loc[]; description: Loc; img: string | null };
+export type DayMenu = { weekday: number; title: Loc; dishes: Loc[]; description: Loc; img: string | null; mealId?: string | null };
+
+export type LibraryMeal = {
+  id: string;
+  meal: Meal;
+  title: Loc;
+  dishes: Loc[];
+  description: Loc;
+  img: string | null;
+  assignedWeekdays: number[];
+  updatedAt: string;
+};
 
 export const WEEKDAYS: { d: number; en: string; ar: string }[] = [
   { d: 6, en: 'Saturday', ar: 'السبت' }, { d: 0, en: 'Sunday', ar: 'الأحد' }, { d: 1, en: 'Monday', ar: 'الاثنين' },
@@ -60,12 +71,13 @@ const toDay = (r: any): DayMenu => {
     dishes: Array.isArray(r.dishes) ? r.dishes : [],
     description: r.description ?? {},
     img,
+    mealId: r.meal_id ?? null,
   };
 };
 
 /** The meal of each weekday (null = nothing set for that day). */
 export async function weeklyMenu(meal: Meal = 'dinner'): Promise<Record<number, DayMenu | null>> {
-  const rows = await q<any>(`SELECT meal, weekday, title, dishes, description, image_url, (photo IS NOT NULL) has_photo, updated_at FROM weekly_menu WHERE meal=$1`, [meal]).catch(() => []);
+  const rows = await q<any>(`SELECT meal, weekday, title, dishes, description, image_url, (photo IS NOT NULL) has_photo, updated_at, meal_id FROM weekly_menu WHERE meal=$1`, [meal]).catch(() => []);
   const out: Record<number, DayMenu | null> = { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
   for (const r of rows) out[r.weekday] = toDay(r);
   return out;
@@ -91,30 +103,304 @@ function checkPhoto(photo: { bytes: Buffer; mime: string } | null | undefined) {
   return photo;
 }
 
-/** Save the meal of one weekday. Dishes are one per line (Arabic and English lines are paired in order). */
-export async function saveDay(weekday: number, input: { titleAr: string; titleEn: string; dishesAr: string; dishesEn: string; descAr?: string; descEn?: string; photo?: { bytes: Buffer; mime: string } | null; imageUrl?: string | null }, actor: string, meal: Meal = 'dinner') {
-  if (!(Number.isInteger(weekday) && weekday >= 0 && weekday <= 6)) throw new BookingError('INVALID_INPUT', 'day');
-  const existing = (await q<any>(`SELECT title, dishes, description FROM weekly_menu WHERE meal=$1 AND weekday=$2`, [meal, weekday]))[0];
-  const titleAr = clean(input.titleAr, 80) || (existing?.title?.ar ?? '');
-  const titleEn = clean(input.titleEn, 80) || (existing?.title?.en ?? '');
-  const title = { ar: titleAr, en: titleEn };
-  const ar = lines(input.dishesAr), en = lines(input.dishesEn);
-  let dishes = Array.from({ length: Math.max(ar.length, en.length) }, (_, i) => ({ ar: (ar[i] ?? '').slice(0, 80), en: (en[i] ?? '').slice(0, 80) }));
-  if (!dishes.length && Array.isArray(existing?.dishes)) dishes = existing.dishes;
-  const descAr = points(input.descAr) || (existing?.description?.ar ?? '');
-  const descEn = points(input.descEn) || (existing?.description?.en ?? '');
-  if (!title.ar && !title.en && !dishes.length) throw new BookingError('INVALID_INPUT', 'Write the meal name or its dishes');
+/* ───────── Meals Library (Catalog of all recipes / dishes) ───────── */
+
+export async function listMealsLibrary(meal: Meal = 'dinner'): Promise<LibraryMeal[]> {
+  const rows = await q<any>(`
+    SELECT l.id, l.meal, l.title, l.dishes, l.description, l.image_url, 
+           (l.photo IS NOT NULL) as has_photo, l.updated_at,
+           COALESCE(array_agg(w.weekday) FILTER (WHERE w.weekday IS NOT NULL), '{}') as assigned_weekdays
+    FROM meals_library l
+    LEFT JOIN weekly_menu w ON w.meal_id = l.id AND w.meal = l.meal
+    WHERE l.meal = $1
+    GROUP BY l.id, l.meal, l.title, l.dishes, l.description, l.image_url, l.photo, l.updated_at
+    ORDER BY l.updated_at DESC
+  `, [meal]).catch(() => []);
+
+  return rows.map((r) => {
+    const v = new Date(r.updated_at).getTime();
+    let img = r.has_photo ? `/api/media/menu/${r.id}?v=${v}` : r.image_url ?? null;
+    if (img && !img.includes('?')) img = `${img}?v=${v}`;
+    return {
+      id: r.id,
+      meal: r.meal,
+      title: r.title ?? {},
+      dishes: Array.isArray(r.dishes) ? r.dishes : [],
+      description: r.description ?? {},
+      img,
+      assignedWeekdays: (r.assigned_weekdays || []).map(Number).sort(),
+      updatedAt: r.updated_at,
+    };
+  });
+}
+
+export async function getLibraryMeal(id: string): Promise<LibraryMeal | null> {
+  const rows = await q<any>(`
+    SELECT l.id, l.meal, l.title, l.dishes, l.description, l.image_url, 
+           (l.photo IS NOT NULL) as has_photo, l.updated_at,
+           COALESCE(array_agg(w.weekday) FILTER (WHERE w.weekday IS NOT NULL), '{}') as assigned_weekdays
+    FROM meals_library l
+    LEFT JOIN weekly_menu w ON w.meal_id = l.id AND w.meal = l.meal
+    WHERE l.id = $1
+    GROUP BY l.id, l.meal, l.title, l.dishes, l.description, l.image_url, l.photo, l.updated_at
+  `, [id]).catch(() => []);
+
+  const r = rows[0];
+  if (!r) return null;
+  const v = new Date(r.updated_at).getTime();
+  let img = r.has_photo ? `/api/media/menu/${r.id}?v=${v}` : r.image_url ?? null;
+  if (img && !img.includes('?')) img = `${img}?v=${v}`;
+  return {
+    id: r.id,
+    meal: r.meal,
+    title: r.title ?? {},
+    dishes: Array.isArray(r.dishes) ? r.dishes : [],
+    description: r.description ?? {},
+    img,
+    assignedWeekdays: (r.assigned_weekdays || []).map(Number).sort(),
+    updatedAt: r.updated_at,
+  };
+}
+
+export async function assignMealToDay(weekday: number, mealId: string, actor: string, meal: Meal = 'dinner') {
+  if (weekday < 0 || weekday > 6) throw new BookingError('INVALID_INPUT', 'Invalid weekday');
+  const lib = (await q<any>(`SELECT * FROM meals_library WHERE id = $1 AND meal = $2`, [mealId, meal]))[0];
+  if (!lib) throw new BookingError('NOT_FOUND', 'Meal not found in library');
+
+  await q(`
+    INSERT INTO weekly_menu(weekday, title, dishes, description, photo, photo_mime, image_url, updated_at, meal, meal_id)
+    VALUES($1, $2, $3, $4, $5, $6, $7, now(), $8, $9)
+    ON CONFLICT (meal, weekday) DO UPDATE SET
+      title = EXCLUDED.title,
+      dishes = EXCLUDED.dishes,
+      description = EXCLUDED.description,
+      photo = EXCLUDED.photo,
+      photo_mime = EXCLUDED.photo_mime,
+      image_url = EXCLUDED.image_url,
+      meal_id = EXCLUDED.meal_id,
+      updated_at = now()
+  `, [
+    weekday,
+    JSON.stringify(lib.title ?? {}),
+    JSON.stringify(lib.dishes ?? []),
+    JSON.stringify(lib.description ?? {}),
+    lib.photo ?? null,
+    lib.photo_mime ?? null,
+    lib.image_url ?? null,
+    meal,
+    lib.id,
+  ]);
+
+  await audit(actor, 'menu.assign_meal', 'weekly_menu', null, { weekday, mealId, title: lib.title, meal });
+}
+
+export async function saveLibraryMeal(
+  mealId: string | null,
+  input: DayInput & { assignWeekday?: number | null },
+  actor: string,
+  meal: Meal = 'dinner'
+): Promise<string> {
+  const titleAr = clean(input.titleAr, 80);
+  const titleEn = clean(input.titleEn, 80);
+  const title: Loc = { ar: titleAr || undefined, en: titleEn || undefined };
+
+  const dAr = lines(input.dishesAr);
+  const dEn = lines(input.dishesEn);
+  const dishes: Loc[] = [];
+  const maxD = Math.max(dAr.length, dEn.length);
+  for (let i = 0; i < maxD; i++) {
+    const a = dAr[i] || '', e = dEn[i] || '';
+    if (a || e) dishes.push({ ar: a || undefined, en: e || undefined });
+  }
+
+  const descAr = points(input.descAr);
+  const descEn = points(input.descEn);
+
+  if (!titleAr && !titleEn && !dishes.length) {
+    throw new BookingError('INVALID_INPUT', 'Write the meal name or its dishes');
+  }
+
   const photo = checkPhoto(input.photo);
   const url = input.imageUrl && /^(https?:\/\/|\/)/.test(input.imageUrl.trim()) ? input.imageUrl.trim().slice(0, 400) : null;
-  await q(`INSERT INTO weekly_menu(weekday, title, dishes, description, photo, photo_mime, image_url, updated_at, meal)
-           VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8)
-           ON CONFLICT (meal, weekday) DO UPDATE SET title=EXCLUDED.title, dishes=EXCLUDED.dishes, description=EXCLUDED.description,
-             photo=COALESCE(EXCLUDED.photo, CASE WHEN EXCLUDED.image_url IS NOT NULL THEN NULL ELSE weekly_menu.photo END),
-             photo_mime=COALESCE(EXCLUDED.photo_mime, CASE WHEN EXCLUDED.image_url IS NOT NULL THEN NULL ELSE weekly_menu.photo_mime END),
-             image_url=COALESCE(EXCLUDED.image_url, CASE WHEN EXCLUDED.photo IS NOT NULL THEN NULL ELSE weekly_menu.image_url END),
-             updated_at=now()`,
-    [weekday, JSON.stringify(title), JSON.stringify(dishes), JSON.stringify({ ar: descAr, en: descEn }), photo?.bytes ?? null, photo?.mime ?? null, url, meal]);
-  await audit(actor, 'menu.save_day', 'weekly_menu', null, { weekday, title, meal });
+
+  let targetId = mealId;
+
+  if (targetId) {
+    await q(`
+      UPDATE meals_library
+      SET title = $1, dishes = $2, description = $3,
+          photo = COALESCE($4, CASE WHEN $6 IS NOT NULL THEN NULL ELSE photo END),
+          photo_mime = COALESCE($5, CASE WHEN $6 IS NOT NULL THEN NULL ELSE photo_mime END),
+          image_url = COALESCE($6, CASE WHEN $4 IS NOT NULL THEN NULL ELSE image_url END),
+          updated_at = now()
+      WHERE id = $7 AND meal = $8
+    `, [
+      JSON.stringify(title),
+      JSON.stringify(dishes),
+      JSON.stringify({ ar: descAr, en: descEn }),
+      photo?.bytes ?? null,
+      photo?.mime ?? null,
+      url,
+      targetId,
+      meal,
+    ]);
+
+    // Also update any day in weekly_menu currently referencing this meal
+    await q(`
+      UPDATE weekly_menu
+      SET title = l.title, dishes = l.dishes, description = l.description,
+          photo = l.photo, photo_mime = l.photo_mime, image_url = l.image_url,
+          updated_at = now()
+      FROM meals_library l
+      WHERE weekly_menu.meal_id = l.id AND l.id = $1 AND weekly_menu.meal = $2
+    `, [targetId, meal]);
+
+    await audit(actor, 'menu.update_library_meal', 'meals_library', targetId, { title, meal });
+  } else {
+    const res = await q<any>(`
+      INSERT INTO meals_library(meal, title, dishes, description, photo, photo_mime, image_url, created_at, updated_at)
+      VALUES($1, $2, $3, $4, $5, $6, $7, now(), now())
+      RETURNING id
+    `, [
+      meal,
+      JSON.stringify(title),
+      JSON.stringify(dishes),
+      JSON.stringify({ ar: descAr, en: descEn }),
+      photo?.bytes ?? null,
+      photo?.mime ?? null,
+      url,
+    ]);
+    targetId = res[0].id;
+    await audit(actor, 'menu.create_library_meal', 'meals_library', targetId, { title, meal });
+  }
+
+  // If assignWeekday is specified, assign it to that day!
+  if (input.assignWeekday !== undefined && input.assignWeekday !== null && input.assignWeekday >= 0 && input.assignWeekday <= 6) {
+    await assignMealToDay(input.assignWeekday, targetId!, actor, meal);
+  }
+
+  return targetId!;
+}
+
+export async function deleteLibraryMeal(mealId: string, actor: string) {
+  await q(`DELETE FROM meals_library WHERE id = $1`, [mealId]);
+  await audit(actor, 'menu.delete_library_meal', 'meals_library', mealId, {});
+}
+
+/* ───────── Save / Edit Day directly ───────── */
+
+export type DayInput = {
+  titleAr?: string; titleEn?: string;
+  dishesAr?: string; dishesEn?: string;
+  descAr?: string; descEn?: string;
+  photo?: { bytes: Buffer; mime: string } | null;
+  imageUrl?: string | null;
+  mealId?: string | null;
+};
+
+/** Save the meal of one weekday directly. Also creates or updates the meal in the library. */
+export async function saveDay(weekday: number, input: DayInput, actor: string, meal: Meal = 'dinner') {
+  if (weekday < 0 || weekday > 6) throw new BookingError('INVALID_INPUT', 'Invalid weekday');
+  const titleAr = clean(input.titleAr, 80);
+  const titleEn = clean(input.titleEn, 80);
+  const title: Loc = { ar: titleAr || undefined, en: titleEn || undefined };
+
+  const dAr = lines(input.dishesAr);
+  const dEn = lines(input.dishesEn);
+  const dishes: Loc[] = [];
+  const maxD = Math.max(dAr.length, dEn.length);
+  for (let i = 0; i < maxD; i++) {
+    const a = dAr[i] || '', e = dEn[i] || '';
+    if (a || e) dishes.push({ ar: a || undefined, en: e || undefined });
+  }
+
+  const descAr = points(input.descAr);
+  const descEn = points(input.descEn);
+
+  if (!titleAr && !titleEn && !dishes.length) {
+    throw new BookingError('INVALID_INPUT', 'Write the meal name or its dishes');
+  }
+
+  const photo = checkPhoto(input.photo);
+  const url = input.imageUrl && /^(https?:\/\/|\/)/.test(input.imageUrl.trim()) ? input.imageUrl.trim().slice(0, 400) : null;
+
+  // Also maintain library record
+  let libId = input.mealId || null;
+  if (!libId) {
+    // Check if matching meal already exists in library
+    const exist = (await q<any>(`
+      SELECT id FROM meals_library 
+      WHERE meal = $1 
+        AND lower(coalesce(title->>'ar', '')) = lower($2) 
+        AND lower(coalesce(title->>'en', '')) = lower($3)
+      LIMIT 1
+    `, [meal, titleAr, titleEn]))[0];
+    if (exist) {
+      libId = exist.id;
+    }
+  }
+
+  if (libId) {
+    await q(`
+      UPDATE meals_library
+      SET title = $1, dishes = $2, description = $3,
+          photo = COALESCE($4, CASE WHEN $6 IS NOT NULL THEN NULL ELSE photo END),
+          photo_mime = COALESCE($5, CASE WHEN $6 IS NOT NULL THEN NULL ELSE photo_mime END),
+          image_url = COALESCE($6, CASE WHEN $4 IS NOT NULL THEN NULL ELSE image_url END),
+          updated_at = now()
+      WHERE id = $7 AND meal = $8
+    `, [
+      JSON.stringify(title),
+      JSON.stringify(dishes),
+      JSON.stringify({ ar: descAr, en: descEn }),
+      photo?.bytes ?? null,
+      photo?.mime ?? null,
+      url,
+      libId,
+      meal,
+    ]);
+  } else {
+    const ins = await q<any>(`
+      INSERT INTO meals_library(meal, title, dishes, description, photo, photo_mime, image_url, created_at, updated_at)
+      VALUES($1, $2, $3, $4, $5, $6, $7, now(), now())
+      RETURNING id
+    `, [
+      meal,
+      JSON.stringify(title),
+      JSON.stringify(dishes),
+      JSON.stringify({ ar: descAr, en: descEn }),
+      photo?.bytes ?? null,
+      photo?.mime ?? null,
+      url,
+    ]);
+    libId = ins[0]?.id ?? null;
+  }
+
+  await q(`
+    INSERT INTO weekly_menu(weekday, title, dishes, description, photo, photo_mime, image_url, updated_at, meal, meal_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8,$9)
+    ON CONFLICT (meal, weekday) DO UPDATE SET 
+      title = EXCLUDED.title, 
+      dishes = EXCLUDED.dishes, 
+      description = EXCLUDED.description,
+      photo = COALESCE(EXCLUDED.photo, CASE WHEN EXCLUDED.image_url IS NOT NULL THEN NULL ELSE weekly_menu.photo END),
+      photo_mime = COALESCE(EXCLUDED.photo_mime, CASE WHEN EXCLUDED.image_url IS NOT NULL THEN NULL ELSE weekly_menu.photo_mime END),
+      image_url = COALESCE(EXCLUDED.image_url, CASE WHEN EXCLUDED.photo IS NOT NULL THEN NULL ELSE weekly_menu.image_url END),
+      meal_id = EXCLUDED.meal_id,
+      updated_at = now()
+  `, [
+    weekday,
+    JSON.stringify(title),
+    JSON.stringify(dishes),
+    JSON.stringify({ ar: descAr, en: descEn }),
+    photo?.bytes ?? null,
+    photo?.mime ?? null,
+    url,
+    meal,
+    libId,
+  ]);
+
+  await audit(actor, 'menu.save_day', 'weekly_menu', null, { weekday, title, meal, mealId: libId });
 }
 
 export async function clearDay(weekday: number, actor: string, meal: Meal = 'dinner') {
@@ -126,10 +412,12 @@ export async function clearDay(weekday: number, actor: string, meal: Meal = 'din
 export async function copyDay(from: number, to: number[], actor: string, meal: Meal = 'dinner') {
   const days = to.filter((d) => Number.isInteger(d) && d !== from && d >= 0 && d <= 6);
   for (const d of days) {
-    await q(`INSERT INTO weekly_menu(weekday, title, dishes, description, photo, photo_mime, image_url, updated_at, meal)
-             SELECT $2, title, dishes, description, photo, photo_mime, image_url, now(), meal FROM weekly_menu WHERE weekday=$1 AND meal=$3
-             ON CONFLICT (meal, weekday) DO UPDATE SET title=EXCLUDED.title, dishes=EXCLUDED.dishes, description=EXCLUDED.description,
-               photo=EXCLUDED.photo, photo_mime=EXCLUDED.photo_mime, image_url=EXCLUDED.image_url, updated_at=now()`, [from, d, meal]);
+    await q(`INSERT INTO weekly_menu(weekday, title, dishes, description, photo, photo_mime, image_url, updated_at, meal, meal_id)
+             SELECT $2, title, dishes, description, photo, photo_mime, image_url, now(), meal, meal_id FROM weekly_menu WHERE weekday=$1 AND meal=$3
+             ON CONFLICT (meal, weekday) DO UPDATE SET 
+               title=EXCLUDED.title, dishes=EXCLUDED.dishes, description=EXCLUDED.description,
+               photo=EXCLUDED.photo, photo_mime=EXCLUDED.photo_mime, image_url=EXCLUDED.image_url, 
+               meal_id=EXCLUDED.meal_id, updated_at=now()`, [from, d, meal]);
   }
   await audit(actor, 'menu.copy_day', 'weekly_menu', null, { from, to: days });
 }
