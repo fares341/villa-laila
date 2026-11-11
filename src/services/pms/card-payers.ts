@@ -68,7 +68,8 @@ export async function cardPayersXlsx(day: string): Promise<{ file: Buffer; name:
 
 /**
  * Midnight job (worker tick): once the clock passes 00:00 Cairo, send yesterday's file to the owner on Telegram.
- * Sent once per day; also downloadable any time from Dashboard → Shifts & cash.
+ * Sent once per day; only sends when there are actual card payments (no spam on zero days).
+ * Also downloadable any time from Dashboard → Shifts & cash.
  */
 export async function sendDailyCardPayersReport(now = new Date()): Promise<boolean> {
   const fmt = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(d);
@@ -77,17 +78,21 @@ export async function sendDailyCardPayersReport(now = new Date()): Promise<boole
   const last = await getSetting<string>('foreign_card_report_sent').catch(() => null);
   if (last && last >= yesterday) return false;
   if (yesterday >= today) return false;
+
+  // Mark sent immediately to guarantee single execution per day
+  await setSetting('foreign_card_report_sent', yesterday);
+
   const { getAdminBotConfig, adminApi } = await import('../admin-bot');
   const { token, chat_ids } = await getAdminBotConfig();
   if (!token) return false;
   const rep = await cardPayersXlsx(yesterday);
-  const caption = rep.count
-    ? `أجانب دفعوا بالفيزا على ماكينة المكان · ${yesterday}\n${rep.count} عملية · الإجمالي ${(rep.totalCents / 100).toLocaleString('en-US')} جنيه`
-    : `مفيش أجانب دفعوا بالفيزا على ماكينة المكان يوم ${yesterday}.`;
+
+  // If there are no foreign card payments, do not send empty notification
+  if (!rep.count) return false;
+
+  const caption = `أجانب دفعوا بالفيزا على ماكينة المكان · ${yesterday}\n${rep.count} عملية · الإجمالي ${(rep.totalCents / 100).toLocaleString('en-US')} جنيه`;
   for (const id of chat_ids) {
-    if (rep.count) await adminApi.document(id, rep.file, rep.name, caption).catch((e: Error) => console.error('[card report]', e.message));
-    else await adminApi.send(id, caption).catch(() => {});
+    await adminApi.document(id, rep.file, rep.name, caption).catch((e: Error) => console.error('[card report]', e.message));
   }
-  await setSetting('foreign_card_report_sent', yesterday);
   return true;
 }
