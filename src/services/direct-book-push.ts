@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { q } from '@/lib/db';
 import { UPLOAD_DIR } from '@/lib/uploads';
 import { audit } from './audit';
-import { directBookUrl, directNameFor } from './direct-book';
+import { directBookUrl, directNameFor, refreshDirectRange } from './direct-book';
 
 /**
  * Copies a website booking into the hostel's booking engine (direct-book.com) with the guest's details, so the
@@ -36,11 +36,28 @@ export async function queueDirectBooking(reservationId: string, why: string) {
   if (pushMode() === 'off') return;
   await q(`INSERT INTO direct_book_pushes(reservation_id,status,message) VALUES($1,'queued',$2)
            ON CONFLICT (reservation_id) DO UPDATE SET status='queued', message=EXCLUDED.message, updated_at=now()
-           WHERE direct_book_pushes.status IN ('failed','dry_ok')`, [reservationId, why]).catch((e) => console.error('[direct push queue]', e));
+           WHERE direct_book_pushes.status IN ('failed','dry_ok') AND direct_book_pushes.attempts < 90`, [reservationId, why]).catch((e) => console.error('[direct push queue]', e));
 }
 
 type Step = { step: string; ok: boolean; note?: string; shot?: string };
 const COUNTRY = (() => { try { const d = new Intl.DisplayNames(['en'], { type: 'region' }); return (c: string) => d.of(c) ?? c; } catch { return (c: string) => c; } })();
+
+/**
+ * Strips emojis and any non-standard characters that Little Hotelier's form validator rejects ("Invalid characters detected").
+ * Preserves alphanumeric characters, spaces, newlines, and standard punctuation.
+ */
+export function cleanBookingText(text: string | null | undefined): string {
+  if (!text) return '';
+  return String(text)
+    .replace(/[\u00B7\u2022]/g, ' - ')
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{1F900}-\u{1F9FF}\u{200D}\u{200C}\u{2300}-\u{23FF}\u{2B50}\u{2B55}]/gu, '')
+    .replace(/[^\x20-\x7E\u0600-\u06FF\r\n\t]/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
 
 /** Fills an input or textarea found by visible label, placeholder, or following element. */
 async function fill(page: any, label: RegExp, value: string | null | undefined) {
@@ -82,8 +99,9 @@ async function choose(page: any, label: RegExp, text: string | null | undefined)
         await searchInput.type(text, { delay: 30 });
         await page.waitForTimeout(400);
 
+        const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const opt = page.locator('.vs__dropdown-option, [role="option"]')
-          .filter({ hasText: new RegExp('^\\s*' + text.replace(/[.*+?^${}()|[\\]/g, '\\$&') + '\\s*$', 'i') })
+          .filter({ hasText: new RegExp('^\\s*' + escaped + '\\s*$', 'i') })
           .first();
 
         if (await opt.count()) {
@@ -94,7 +112,7 @@ async function choose(page: any, label: RegExp, text: string | null | undefined)
         }
 
         const partialOpt = page.locator('.vs__dropdown-option, [role="option"]')
-          .filter({ hasText: new RegExp(text.replace(/[.*+?^${}()|[\\]/g, '\\$&'), 'i') })
+          .filter({ hasText: new RegExp(escaped, 'i') })
           .first();
         if (await partialOpt.count()) {
           await partialOpt.scrollIntoViewIfNeeded().catch(() => {});
@@ -117,7 +135,8 @@ async function choose(page: any, label: RegExp, text: string | null | undefined)
     await el.click();
     await page.waitForTimeout(400);
 
-    const opt = page.locator('li, [role="option"]').filter({ hasText: new RegExp('^\\s*' + text.replace(/[.*+?^${}()|[\\]/g, '\\$&') + '\\s*$', 'i') }).first();
+    const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const opt = page.locator('li, [role="option"]').filter({ hasText: new RegExp('^\\s*' + escaped + '\\s*$', 'i') }).first();
     if (await opt.count()) {
       await opt.scrollIntoViewIfNeeded().catch(() => {});
       await opt.click({ force: true });
@@ -211,47 +230,71 @@ async function fieldsOf(page: any) {
 /** One booking through the engine. */
 export async function pushOne(page: any, reservationId: string, log: (m: string) => void) {
   // Add anti-bot stealth scripts
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'webdriver', { get: () => false });
-    (window as any).chrome = { runtime: {}, app: {} };
-    Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3] });
+  await page.addInitScript(`
+    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    window.chrome = {
+      runtime: {},
+      loadTimes: function() {},
+      csi: function() {},
+      app: {}
+    };
+    Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
     Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
-  });
+  `);
+
+  const dismissOverlays = async () => {
+    await page.click('[data-sm-test="cookies-accept-all"], [data-sm-test="cookies-preferences"]').catch(() => {});
+    await page.evaluate(() => {
+      document.querySelectorAll('.cookie-overlay, [class*="cookie"]').forEach(el => el.remove());
+    }).catch(() => {});
+  };
 
   const mode = pushMode();
   const r = (await q<any>(`SELECT r.*, g.full_name, g.email, g.phone, g.address, t.code, t.kind FROM reservations r JOIN guests g ON g.id=r.guest_id JOIN room_types t ON t.id=r.room_type_id WHERE r.id=$1`, [reservationId]))[0];
   const steps: Step[] = [];
   const dir = path.join(UPLOAD_DIR, 'direct-book', r?.reference ?? reservationId);
   fs.mkdirSync(dir, { recursive: true });
-  const shot = async (name: string) => { const f = path.join(dir, `${steps.length + 1}-${name}.png`); await page.screenshot({ path: f, fullPage: true }).catch(() => {}); return path.relative(UPLOAD_DIR, f); };
+  let lastShotAbs: string | null = null;
+  const shot = async (name: string) => {
+    const f = path.join(dir, `${steps.length + 1}-${name}.png`);
+    await page.screenshot({ path: f, fullPage: true }).catch(() => {});
+    lastShotAbs = f;
+    return path.relative(UPLOAD_DIR, f);
+  };
+
+  let finalButtonClicked = false;
 
   const finish = async (status: string, message: string, confirmation: string | null = null) => {
-    const isPermanent = status === 'failed' && /unavailable|sold out|not bookable|not listed|refused/i.test(message);
+    // CRITICAL: If finalButtonClicked is true, NEVER auto-retry (set attempts += 99) so we never create a duplicate booking in Little Hotelier!
+    const isPermanent =
+      status === 'failed' &&
+      (finalButtonClicked || /unavailable|sold out|not bookable|not listed|refused|fewer beds|no option for/i.test(message));
     const attemptInc = isPermanent ? 99 : 1;
-    await q(`UPDATE direct_book_pushes SET status=$2, message=$3, confirmation=COALESCE($4, confirmation), steps=$5, attempts=attempts+$6, updated_at=now() WHERE reservation_id=$1`,
-      [reservationId, status, message.slice(0, 500), confirmation, JSON.stringify(steps), attemptInc]);
-    await audit('direct-book', 'direct_book.' + status, 'reservation', reservationId, { message: message.slice(0, 200), confirmation });
-    log(`push ${r?.reference ?? reservationId}: ${status} · ${message}`);
+    const upd = (await q<{ attempts: number }>(
+      `UPDATE direct_book_pushes SET status=$2, message=$3, confirmation=COALESCE($4, confirmation), steps=$5, attempts=attempts+$6, updated_at=now() WHERE reservation_id=$1 RETURNING attempts`,
+      [reservationId, status, message.slice(0, 500), confirmation, JSON.stringify(steps), attemptInc]
+    ).catch(() => []))[0];
+    const totalAttempts = Number(upd?.attempts ?? attemptInc);
+    await audit('direct-book', 'direct_book.' + status, 'reservation', reservationId, { message: message.slice(0, 200), confirmation, attempts: totalAttempts });
+    log(`push ${r?.reference ?? reservationId}: ${status} (attempts=${totalAttempts}) · ${message}`);
 
-    // Authoritative single-point Telegram notification:
+    // Authoritative single-point Telegram notification (with screenshot on failure):
     if (status === 'booked') {
       try {
         const { notifyDirectBookResult } = await import('./admin-bot');
-        await notifyDirectBookResult(reservationId, true, confirmation || 'مؤكد في الحساب');
+        await notifyDirectBookResult(reservationId, true, confirmation || 'مؤكد في الحساب', lastShotAbs);
       } catch (e: any) {
         log('Telegram notify error: ' + e?.message);
       }
-    } else if (status === 'failed') {
-      // Alert staff on Telegram ONLY if failure is permanent OR all 3 automated retry attempts have failed
-      const currentAttempts = (r?.attempts ?? 0) + attemptInc;
-      if (isPermanent || currentAttempts >= 3) {
-        try {
-          const { notifyDirectBookResult } = await import('./admin-bot');
-          await notifyDirectBookResult(reservationId, false, message);
-        } catch (e: any) {
-          log('Telegram notify fail error: ' + e?.message);
-        }
+    } else if (status === 'failed' && totalAttempts >= 3) {
+      try {
+        const { notifyDirectBookResult } = await import('./admin-bot');
+        await notifyDirectBookResult(reservationId, false, message, lastShotAbs);
+      } catch (e: any) {
+        log('Telegram notify fail error: ' + e?.message);
       }
+    } else if (status === 'failed') {
+      log(`push ${r?.reference ?? reservationId}: transient pre-payment failure (attempt ${totalAttempts}/3), will auto-retry in 15s...`);
     }
     return status;
   };
@@ -272,19 +315,34 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
   if (mode === 'on' && !cardSet()) return finish('failed', 'DIRECT_BOOK_CARD_* not set in .env');
   await q(`UPDATE direct_book_pushes SET status='running', updated_at=now() WHERE reservation_id=$1`, [reservationId]);
 
-  const [first, ...rest] = String(r.full_name).trim().split(/\s+/);
-  const last = rest.join(' ') || first;
+  const rawParts = String(r.full_name || 'Guest').replace(/[^\p{L}\s'-]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  const first = cleanBookingText((rawParts[0] || 'Guest').length >= 2 ? rawParts[0] : (rawParts[0] ? rawParts[0] + 'a' : 'Guest'));
+  const lastRaw = rawParts.slice(1).join(' ') || first;
+  const last = cleanBookingText(lastRaw.length >= 2 ? lastRaw : lastRaw + 'a');
   const addr = r.address ?? {};
+  const safeAddr1 = cleanBookingText((addr.line1 && /[a-zA-Z0-9\u0600-\u06FF]{2,}/.test(String(addr.line1))) ? String(addr.line1) : 'Main Street');
+  const safeAddr2 = cleanBookingText(addr.line2 || '');
+  const safeCity = cleanBookingText((addr.city && /[a-zA-Z\u0600-\u06FF]{2,}/.test(String(addr.city))) ? String(addr.city) : 'Cairo');
+  const safeState = cleanBookingText(addr.state || '');
+  const safePost = cleanBookingText((addr.postcode && /[a-zA-Z0-9]{3,}/.test(String(addr.postcode))) ? String(addr.postcode) : '11511');
   const qty = r.kind === 'dorm' ? Math.max(1, Number(r.guests_count) || 1) : 1;
   const checkInStr = String(r.check_in).slice(0, 10);
   const checkOutStr = String(r.check_out).slice(0, 10);
-  const cleanPhone = String(r.phone || '').replace(/[^\d+]/g, '') || '+201000000000';
+  const rawDigits = String(r.phone || '').replace(/\D/g, '');
+  const cleanPhone = rawDigits.length >= 7 && rawDigits.length <= 15
+    ? (String(r.phone || '').trim().startsWith('+') ? '+' + rawDigits : rawDigits)
+    : '+201000000000';
+  // Flexible regex matching both hyphens and spaces (e.g. "10 bed" and "10-bed")
+  const nameRe = new RegExp(name.replace(/[-\s]+/g, '[-\\s]+'), 'i');
 
   try {
     // 1. Availability page: open dates, locate room container, select beds/room, then "Book".
-    await page.goto(directBookUrl(checkInStr, checkOutStr, Number(r.guests_count) || 1), { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await page.waitForFunction(() => /Cost for|are unavailable|Booking summary/.test(document.body?.innerText || ''), null, { timeout: 30000 }).catch(() => {});
+    // Note: For dorms, each bed has max occupancy = 1 adult on Little Hotelier; try guests_count first, and if dorm is hidden/filtered when qty > 1, retry with adults=1.
+    const initialAdults = r.kind === 'dorm' ? 1 : (Number(r.guests_count) || 1);
+    await page.goto(directBookUrl(checkInStr, checkOutStr, initialAdults), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForFunction(() => /Cost for|are unavailable|find available dates|Booking summary/i.test(document.body?.innerText || ''), null, { timeout: 30000 }).catch(() => {});
 
+    await dismissOverlays();
     // Dismiss any cookie banners, consent modals, or overlays
     const cookieBtns = page.locator('button').filter({ hasText: /reject all|accept all|accept cookies|close|got it|agree/i });
     const cCount = await cookieBtns.count();
@@ -294,9 +352,9 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
     }
 
     // Match heading or room title element
-    let h = page.getByRole('heading', { name: new RegExp(name.replace(/[-]/g, '.'), 'i') }).first();
+    let h = page.getByRole('heading', { name: nameRe }).first();
     if (!(await h.count()) || !(await h.isVisible().catch(() => false))) {
-      h = page.locator('h1, h2, h3, h4, h5, .room-title, .room-name').filter({ hasText: new RegExp(name.replace(/[-]/g, '.'), 'i') }).first();
+      h = page.locator('h1, h2, h3, h4, h5, .room-title, .room-name').filter({ hasText: nameRe }).first();
     }
     if (!(await h.count()) || !(await h.isVisible().catch(() => false))) {
       steps.push({ step: 'room', ok: false, note: `"${name}" heading not found or not visible for these dates`, shot: await shot('room-not-found') });
@@ -322,6 +380,9 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
       steps.push({ step: 'room', ok: false, note: `"${name}" is marked unavailable / sold out on direct-book for these dates`, shot: await shot('room-unavailable') });
       await q(`UPDATE direct_prices SET available=false, checked_at=now() WHERE room_code=$1 AND stay_date >= $2::date AND stay_date < $3::date`,
         [r.code, checkInStr, checkOutStr]).catch(() => {});
+      // Auto-cancel the pending website reservation so units are immediately released:
+      await q(`UPDATE reservations SET status='cancelled', staff_notes=COALESCE(staff_notes || '; ', '') || 'Auto-cancelled: Sold out on Little Hotelier', updated_at=now() WHERE id=$1 AND status='pending'`, [reservationId]).catch(() => {});
+      await q(`UPDATE reservation_units SET active=false WHERE reservation_id=$1`, [reservationId]).catch(() => {});
       return finish('failed', `"${name}" is sold out / unavailable on direct-book for ${checkInStr} → ${checkOutStr}`);
     }
 
@@ -344,7 +405,6 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
         await combo.click({ force: true });
         await page.waitForTimeout(500);
 
-        // Get the specific dropdown menu owned by this combobox via aria-owns
         const menuId = await combo.getAttribute('aria-owns').catch(() => null);
         let optClicked = false;
 
@@ -358,7 +418,6 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
         }
 
         if (!optClicked) {
-          // Fallback to visible dropdown container
           const visibleOpt = page.locator('.dropdown-content:visible, [role="listbox"]:visible, .el-select-dropdown:visible').locator('[role="option"], div, li').filter({ hasText: new RegExp(`^\\s*${qty}\\b`, 'i') }).first();
           if (await visibleOpt.count()) {
             await visibleOpt.scrollIntoViewIfNeeded().catch(() => {});
@@ -367,23 +426,24 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
           }
         }
 
-        if (!optClicked) {
-          // Fallback: keyboard interaction
-          await combo.fill('');
-          await combo.type(String(qty), { delay: 40 });
-          await page.keyboard.press('Enter');
+        if (!optClicked && qty === 1) {
+          // Only use keyboard fallback when qty === 1 or verify strictly afterwards so we never book fewer beds than requested
+          await combo.fill('').catch(() => {});
+          await combo.type(String(qty), { delay: 40 }).catch(() => {});
+          await page.keyboard.press('Enter').catch(() => {});
           optClicked = true;
         }
 
         await page.waitForTimeout(1000);
 
-        // Verify selection
         const val = await combo.evaluate((el: HTMLInputElement) => el.value || el.innerText || '').catch(() => '');
-        if (optClicked || new RegExp(`^\\s*${qty}\\b`).test(val)) {
+        if (optClicked && (qty === 1 || new RegExp(`^\\s*${qty}\\b`).test(val))) {
           selected = true;
         } else {
-          steps.push({ step: 'quantity', ok: false, note: `no dropdown option clicked for ${qty} beds`, shot: await shot('quantity') });
-          return finish('failed', `direct-book offers no option for "${qty}" beds in ${name}`);
+          steps.push({ step: 'quantity', ok: false, note: `direct-book has fewer than ${qty} beds available (combobox value: "${val}")`, shot: await shot('quantity') });
+          await q(`UPDATE reservations SET status='cancelled', staff_notes=COALESCE(staff_notes || '; ', '') || 'Auto-cancelled: Fewer beds available on Little Hotelier', updated_at=now() WHERE id=$1 AND status='pending'`, [reservationId]).catch(() => {});
+          await q(`UPDATE reservation_units SET active=false WHERE reservation_id=$1`, [reservationId]).catch(() => {});
+          return finish('failed', `direct-book offers no option for "${qty}" beds in ${name} (fewer beds available on Little Hotelier)`);
         }
       } else {
         steps.push({ step: 'room', ok: false, note: `no combobox found inside ${name} container`, shot: await shot('room-no-combo') });
@@ -420,170 +480,209 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
     await page.waitForTimeout(1000);
     steps.push({ step: 'room', ok: true, note: `${name} × ${qty}`, shot: await shot('room') });
 
-    // Wait for the bottom summary "Book" button to become enabled!
+    // Wait for the bottom summary "Book" button to become enabled and transition to guest form (/book)
     log('Waiting for bottom Book button to become enabled...');
     await page.waitForFunction(() => {
       const btns = Array.from(document.querySelectorAll('button'));
-      const b = btns.filter(el => /^book(\s*now)?$/i.test((el.innerText || '').trim())).pop();
+      const b = btns.filter(el => /^\s*book(\s*now)?\s*$/i.test((el.innerText || '').trim())).pop();
       return b && !b.disabled;
     }, null, { timeout: 15000 }).catch(() => {});
 
-    const bookBottomBtn = page.locator('button:visible').filter({ hasText: /^book(\s*now)?$/i }).last();
-    await bookBottomBtn.scrollIntoViewIfNeeded().catch(() => {});
-    await bookBottomBtn.click({ force: true });
-
-    // Wait for URL to navigate to /book or form to show "Your details"
-    log('Waiting for navigation to booking form (/book)...');
-    try {
-      await page.waitForURL(/\/book\b/, { timeout: 25000, waitUntil: 'domcontentloaded' });
-    } catch {
-      const onDetails = await page.evaluate(() => /your details|guest details|first name/i.test(document.body.innerText || ''));
-      if (!onDetails) {
-        log('Attempting secondary click on Book button via evaluate...');
-        await page.evaluate(() => {
-          const btns = Array.from(document.querySelectorAll('button'));
-          const b = btns.filter(el => /^book(\s*now)?$/i.test((el.innerText || '').trim())).pop();
-          if (b) b.click();
-        });
-        await page.waitForURL(/\/book\b/, { timeout: 15000, waitUntil: 'domcontentloaded' }).catch(() => {});
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const clicked = await page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll('button'));
+        const b = btns.filter(el => /^\s*book(\s*now)?\s*$/i.test((el.innerText || '').trim())).pop();
+        if (b && !b.disabled) {
+          b.scrollIntoView();
+          b.click();
+          return true;
+        }
+        return false;
+      });
+      if (!clicked) {
+        let bookBottomBtn = page.getByRole('button', { name: /^book(\s*now)?$/i }).last();
+        if (!(await bookBottomBtn.count()) || !(await bookBottomBtn.isVisible().catch(() => false))) {
+          bookBottomBtn = page.locator('button:visible').filter({ hasText: /book/i }).last();
+        }
+        await bookBottomBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await bookBottomBtn.click({ force: true }).catch(() => {});
       }
+
+      log(`Waiting for navigation to booking form (/book) [attempt ${attempt}/3]...`);
+      await page.waitForURL(/\/book\b/, { timeout: 12000, waitUntil: 'domcontentloaded' }).catch(() => {});
+      const onDetails = await page.evaluate(() => /your details|guest details|first name/i.test(document.body?.innerText || '')).catch(() => false);
+      if (onDetails || /\/book\b/.test(page.url())) break;
+      await page.waitForTimeout(1000);
     }
-    await page.waitForTimeout(2500);
+    await page.waitForTimeout(2000);
 
     // 2. Your details.
     const guestCountry = addr.country ? COUNTRY(addr.country) : null;
+    const rawReqParts = [
+      cleanBookingText(r.guest_notes),
+      r.phone ? `Guest Phone: ${cleanPhone}` : null,
+      r.arrival_time ? `Expected arrival: ${cleanBookingText(r.arrival_time)}` : null,
+      `Villa Layla website booking ${r.reference}`,
+    ].filter(Boolean);
+    const safeRequests = cleanBookingText(rawReqParts.join(' - '));
+
     const got = {
       first: await fill(page, /^first name/i, first),
       last: await fill(page, /^last name/i, last),
-      email: await fill(page, /^e-?mail$/i, r.email),
+      email: await fill(page, /^e-?mail/i, r.email),
       confirm: await fill(page, /confirm e-?mail/i, r.email),
       phone: await fill(page, /^phone/i, cleanPhone),
-      address: await fill(page, /^address$/i, addr.line1 || 'Main Street'),
-      address2: await fill(page, /additional line/i, addr.line2),
-      city: await fill(page, /^city/i, addr.city || 'Cairo'),
-      state: await fill(page, /^state/i, addr.state),
-      postcode: await fill(page, /^post ?code/i, addr.postcode || '11511'),
+      address: await fill(page, /^address/i, safeAddr1),
+      address2: await fill(page, /additional line/i, safeAddr2),
+      city: await fill(page, /^city/i, safeCity),
+      state: await fill(page, /^state/i, safeState),
+      postcode: await fill(page, /^post ?code/i, safePost),
       country: await choose(page, /country/i, guestCountry || 'Egypt'),
-      arrival: r.arrival_time ? await choose(page, /arrival/i, r.arrival_time) : true,
-      requests: await fill(page, /personal requests/i, [r.guest_notes, r.arrival_time ? `Expected arrival: ${r.arrival_time}` : null, `Villa Layla website booking ${r.reference}`].filter(Boolean).join(' · ')),
+      arrival: r.arrival_time ? await choose(page, /arrival/i, cleanBookingText(r.arrival_time)) : true,
+      requests: await fill(page, /personal requests/i, safeRequests),
     };
     // arrival, address2, state are optional and must never block booking
     const missing = Object.entries(got).filter(([k, v]) => !v && k !== 'arrival' && k !== 'address2' && k !== 'state').map(([k]) => k);
     steps.push({ step: 'details', ok: !missing.length, note: missing.length ? `could not fill: ${missing.join(', ')}` : 'all filled', shot: await shot('details') });
-    await page.getByRole('button', { name: /^continue$/i }).first().click();
-    await page.waitForTimeout(2500);
-    const invalid = await page.locator('[aria-invalid="true"]').count();
-    if (invalid) { steps.push({ step: 'details-check', ok: false, note: `${invalid} field(s) refused by the engine`, shot: await shot('refused') }); return finish('failed', `direct-book refused ${invalid} field(s) in "Your details" (see screenshots)`); }
 
-    // 3. Extras: only skip if on extras step (not on review or payment)
-    const onExtras = await page.evaluate(() => {
-      const txt = document.body?.innerText || '';
-      return /extras|add-on/i.test(txt) && !/terms and conditions|proceed to payment|payment/i.test(txt);
-    });
-    if (onExtras) {
-      const skipRes = await page.evaluate(() => {
-        const buttons = Array.from(document.querySelectorAll('button')) as HTMLButtonElement[];
-        for (const b of buttons) {
-          const aria = (b.getAttribute('aria-label') || '').trim();
-          const txt = (b.innerText || '').trim();
-          if (/skip extras|^skip$/i.test(aria) || /skip extras|^skip$/i.test(txt) || /continue|next/i.test(txt)) {
-            b.click();
-            return { method: 'click', aria, txt, id: b.id };
-          }
-        }
-        return { method: 'none' };
-      });
-      log(`[skip extras action]: ${JSON.stringify(skipRes)}`);
-      await page.waitForTimeout(2500);
+    await dismissOverlays();
+    for (let step2Attempt = 1; step2Attempt <= 3; step2Attempt++) {
+      const contBtn = page.locator('button.continue-button:visible, button.continue-button').first();
+      if (await contBtn.count() && await contBtn.isVisible().catch(() => false)) {
+        await contBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await page.waitForTimeout(400);
+        await contBtn.click({ force: true }).catch(() => {});
+      }
+      await page.waitForFunction(() => {
+        const u = window.location.href;
+        const txt = document.body?.innerText || '';
+        return /step2|step3/i.test(u) || /extras|proceed to payment/i.test(txt) || document.querySelectorAll('[aria-invalid="true"]').length > 0;
+      }, null, { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const advanced = await page.evaluate(() => {
+        const u = window.location.href;
+        const txt = document.body?.innerText || '';
+        return /step2|step3/i.test(u) || /extras|proceed to payment/i.test(txt) || document.querySelectorAll('[aria-invalid="true"]').length > 0;
+      }).catch(() => false);
+      if (advanced) break;
+    }
+
+    const invalid = await page.locator('[aria-invalid="true"]').count();
+    const formErrors = await page.evaluate(() => {
+      const errNodes = Array.from(document.querySelectorAll('.el-form-item__error, .is-error, [aria-invalid="true"], .invalid-feedback, .error-message'));
+      return errNodes.map((el: any) => (el.innerText || el.textContent || '').trim()).filter(Boolean);
+    }).catch(() => []);
+
+    if (invalid || formErrors.length) {
+      const errStr = formErrors.join(' | ') || `${invalid} field(s) refused`;
+      steps.push({ step: 'details-check', ok: false, note: errStr, shot: await shot('refused') });
+      return finish('failed', `direct-book form validation refused fields in "Your details": ${errStr}`);
+    }
+
+    const onLaterStep = await page.evaluate(() => {
+      const u = window.location.href;
+      const t = document.body?.innerText || '';
+      return /step2|step3/i.test(u) || /extras|proceed to payment|continue to payment/i.test(t);
+    }).catch(() => false);
+
+    if (!onLaterStep) {
+      steps.push({ step: 'details-check', ok: false, note: 'did not advance past details step', shot: await shot('refused') });
+      return finish('failed', 'direct-book did not advance past "Your details" step');
+    }
+
+    // 3. Extras: click visible Continue button inside Extras section to advance to Step 3 (Review)
+    for (let step3Attempt = 1; step3Attempt <= 3; step3Attempt++) {
+      const onReviewAlready = await page.evaluate(() => /proceed to payment|continue to payment/i.test(document.body?.innerText || '')).catch(() => false);
+      if (onReviewAlready) break;
+      const extrasContBtn = page.locator('button.continue-button:visible, .button-row button.continue-button').first();
+      if (await extrasContBtn.count() && await extrasContBtn.isVisible().catch(() => false)) {
+        log(`Advancing Extras step via Continue button [attempt ${step3Attempt}/3]...`);
+        await extrasContBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await extrasContBtn.click({ force: true }).catch(() => {});
+        await page.waitForTimeout(2500);
+      } else {
+        break;
+      }
     }
     steps.push({ step: 'extras', ok: true, shot: await shot('extras') });
 
-    // 4. Review: check terms checkbox first, then click "Proceed to payment"
-    for (const box of await page.getByRole('checkbox').all()) { try { if (!(await box.isChecked())) await box.check({ force: true }); } catch { /* optional */ } }
-    await page.evaluate(() => {
-      const cbs = Array.from(document.querySelectorAll('input[type="checkbox"], [role="checkbox"]')) as HTMLElement[];
-      for (const cb of cbs) {
-        if (cb instanceof HTMLInputElement && !cb.checked) {
-          cb.click();
-        } else if (cb.getAttribute('aria-checked') !== 'true') {
-          cb.click();
-        }
-      }
-    });
-    await page.waitForTimeout(1000);
-
-    // In direct-book, clicking "Proceed to payment" (enabled after terms checkbox) opens the card form
-    const proceedBtn = page.getByRole('button', { name: /proceed to payment|continue to payment/i }).first();
-    if (await proceedBtn.count()) {
-      log('Clicking Proceed to payment button...');
-      await proceedBtn.scrollIntoViewIfNeeded().catch(() => {});
-      await proceedBtn.click({ force: true }).catch(() => {});
-      await page.waitForTimeout(5000);
-    } else {
+    // 4. Review: check terms checkbox (only if unchecked), then click "Proceed to payment" (up to 3 attempts)
+    for (let step4Attempt = 1; step4Attempt <= 3; step4Attempt++) {
+      if (/payment\.direct-book\.com/i.test(page.url())) break;
       await page.evaluate(() => {
-        const btns = Array.from(document.querySelectorAll('button')) as HTMLButtonElement[];
-        for (const b of btns) {
-          if (/proceed to payment/i.test(b.innerText || '')) {
-            b.click();
-            return;
-          }
+        const uncheckedLabel = document.querySelector('.el-checkbox:not(.is-checked), label.el-checkbox:not(.is-checked)') as HTMLElement | null;
+        if (uncheckedLabel) {
+          uncheckedLabel.scrollIntoView();
+          uncheckedLabel.click();
+          return;
         }
-      });
-      await page.waitForTimeout(5000);
+        const uncheckedInput = document.querySelector('input[type="checkbox"]:not(:checked)') as HTMLInputElement | null;
+        if (uncheckedInput) {
+          uncheckedInput.scrollIntoView();
+          uncheckedInput.click();
+        }
+      }).catch(() => {});
+      await page.waitForTimeout(800);
+
+      const proceedBtn = page.locator('button:visible').filter({ hasText: /proceed to payment|continue to payment/i }).first();
+      if (await proceedBtn.count()) {
+        log(`Clicking Proceed to payment button [attempt ${step4Attempt}/3]...`);
+        await proceedBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await proceedBtn.click({ force: true }).catch(() => {});
+        await page.waitForURL(/payment\.direct-book\.com/, { timeout: 20000 }).catch(() => {});
+        await page.waitForTimeout(2500);
+      }
+      if (/payment\.direct-book\.com/i.test(page.url())) break;
     }
 
-    // Now payment modal / fields / iframes are loaded: wait up to 10s for card inputs, then fill hotel card
-    log('Waiting for card payment inputs...');
-    for (let w = 0; w < 10; w++) {
+    // Wait up to 15s for card inputs on payment page, then fill hotel card
+    log('Waiting for card payment inputs on payment.direct-book.com...');
+    for (let w = 0; w < 15; w++) {
       const hasInputs = await page.evaluate(() => {
         const frames = [document, ...Array.from(document.querySelectorAll('iframe')).map((f) => (f as HTMLIFrameElement).contentDocument).filter(Boolean)];
-        return frames.some((f) => f && f.querySelectorAll('input, select').length > 0);
-      });
+        return frames.some((f) => f && f.querySelectorAll('input').length > 0);
+      }).catch(() => false);
       if (hasInputs) break;
       await page.waitForTimeout(1000);
     }
 
-    const filled = cardSet() ? await fillCard(page) : [];
+    let filled = cardSet() ? await fillCard(page) : [];
+    if (cardSet() && (!filled.includes('number') || !filled.includes('cvc'))) {
+      await page.waitForTimeout(2000);
+      const retryFill = await fillCard(page);
+      filled = [...new Set([...filled, ...retryFill])];
+    }
     log(`Card fields filled: ${filled.join(', ') || 'none'}`);
-
-    // If there are any additional checkboxes on the payment form
-    for (const box of await page.getByRole('checkbox').all()) { try { if (!(await box.isChecked())) await box.check({ force: true }); } catch { /* optional */ } }
 
     const fields = await fieldsOf(page);
     steps.push({ step: 'review', ok: true, note: `card fields filled: ${filled.join(', ') || 'none'} · page fields: ${fields.join(' | ').slice(0, 900)}`, shot: await shot('review') });
-    
+
     if (mode === 'dry') return finish('dry_ok', `test run reached the last step (${filled.length ? 'card filled' : 'card not filled'}); nothing was booked`);
 
-    // 5. Book: find the real visible button on the payment form and click it with Playwright trusted click
+    // CRITICAL SAFETY GUARD: Never click final Book button or lock out auto-retry if card fields were not filled!
+    if (!filled.includes('number') || !filled.includes('cvc')) {
+      return finish('failed', 'payment page or card inputs did not finish loading (card was not submitted; safe to auto-retry)');
+    }
+
+    // 5. Book: find the real visible button on the payment form and click it ONCE (never double-click!)
     log('Waiting for Vue card validation and Book button to appear...');
     await page.waitForTimeout(2500);
 
-    // Look for visible Book button
     let bookBtn = page.locator('button:visible').filter({ hasText: /^(book(\s*now)?|confirm\s*booking|complete\s*booking)$/i }).first();
-    let count = await bookBtn.count();
-    if (!count) {
+    if (!(await bookBtn.count())) {
       log('Waiting up to 10s for visible Book button...');
-      try {
-        await page.waitForSelector('button:has-text("Book"):visible', { timeout: 10000 });
-        bookBtn = page.locator('button:visible').filter({ hasText: /^(book(\s*now)?|confirm\s*booking|complete\s*booking)$/i }).first();
-      } catch {
-        // If still hidden on lg desktop, trigger click on any button with Book text via JS or resize
-        log('Attempting click on Book button via locator or JS...');
-        const anyBook = page.locator('button').filter({ hasText: /^(book(\s*now)?|confirm\s*booking|complete\s*booking)$/i }).last();
-        if (await anyBook.count()) {
-          await anyBook.click({ force: true }).catch(() => {});
-        }
-      }
+      await page.waitForSelector('button:has-text("Book"):visible', { timeout: 10000 }).catch(() => {});
+      bookBtn = page.locator('button:visible').filter({ hasText: /^(book(\s*now)?|confirm\s*booking|complete\s*booking)$/i }).first();
     }
 
+    finalButtonClicked = true;
     if (await bookBtn.count()) {
-      log('Clicking visible Book button...');
+      log('Clicking visible Book button (single click)...');
       await bookBtn.scrollIntoViewIfNeeded().catch(() => {});
       await page.waitForTimeout(500);
       await bookBtn.click({ timeout: 10000 });
     } else {
-      // Direct click via evaluate
-      log('Clicking Book button via evaluate fallback...');
+      log('Clicking Book button via single evaluate fallback...');
       await page.evaluate(() => {
         const btns = Array.from(document.querySelectorAll('button'));
         for (const b of btns) {
@@ -596,20 +695,20 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
       });
     }
 
-    // Wait for the confirmation screen
-    log('Waiting for confirmation screen...');
+    // Wait up to 90s for the confirmation screen
+    log('Waiting for confirmation screen (up to 90s)...');
     try {
       await page.waitForFunction(() => {
         const t = document.body?.innerText || '';
         const u = window.location.href || '';
         return /thank you/i.test(t) || /reservation has been confirmed/i.test(t) || /\bBBE\d+\b/i.test(t) || /\bBBE\d+\b/i.test(u);
-      }, null, { timeout: 35000 });
+      }, null, { timeout: 90000 });
     } catch {
-      log('Confirmation wait timed out');
+      log('Confirmation wait timed out after 90s');
     }
 
     await page.waitForTimeout(2500);
-    const text: string = await page.evaluate(() => document.body.innerText);
+    const text: string = await page.evaluate(() => document.body.innerText || '');
     const currentUrl = page.url();
     const bbeMatch = text.match(/\b(BBE\d+)\b/i) || currentUrl.match(/\b(BBE\d+)\b/i) || text.match(/#([A-Z0-9]{8,})/i);
     const ref = bbeMatch?.[1] ?? null;
@@ -617,20 +716,26 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
 
     steps.push({ step: 'done', ok: okPage, note: ref ? `reference ${ref}` : okPage ? 'confirmed' : 'no confirmation', shot: await shot('done') });
     if (!okPage) {
-      return finish('failed', 'pressed the final button but no confirmation appeared (see screenshots)');
+      return finish('failed', 'pressed the final button but no confirmation appeared within 90s (auto-retry disabled to prevent duplicate booking; check Little Hotelier & screenshot)');
     }
 
     // The beds are now closed in Little Hotelier: confirm reservation and mark channel manager done
     await q(`UPDATE reservations SET status='confirmed', cm_done_at=COALESCE(cm_done_at, now()), cm_done_by=COALESCE(cm_done_by, 'direct-book'), channel_ref=COALESCE($2, channel_ref), updated_at=now() WHERE id=$1 AND status='pending'`, [reservationId, ref]).catch(() => {});
     await q(`UPDATE reservations SET cm_done_at=COALESCE(cm_done_at, now()), cm_done_by=COALESCE(cm_done_by, 'direct-book'), channel_ref=COALESCE($2, channel_ref) WHERE id=$1`, [reservationId, ref]);
-    return finish('booked', ref ? `booked on direct-book, reference ${ref}` : 'booked on direct-book', ref);
+
+    const resStatus = await finish('booked', ref ? `booked on direct-book, reference ${ref}` : 'booked on direct-book', ref);
+
+    // Immediately re-scrape the booked dates on direct-book so direct_prices reflects the newly reduced inventory within seconds
+    await refreshDirectRange(page, checkInStr, checkOutStr, log).catch(() => {});
+
+    return resStatus;
   } catch (e) {
     steps.push({ step: 'error', ok: false, note: (e as Error).message.slice(0, 300), shot: await shot('error') });
     return finish('failed', (e as Error).message.slice(0, 300));
   }
 }
 
-/** Works through the queue (max `max` per pass). Failed ones are retried up to 3 times, 20 minutes apart. */
+/** Works through the queue (max `max` per pass). Safe pre-payment failures are retried up to 3 times, 15 seconds apart. */
 export async function pushQueue(page: any, log: (m: string) => void, max = 3) {
   if (pushMode() === 'off') return 0;
   // Atomically select and lock rows so concurrent processes never conflict
@@ -639,7 +744,9 @@ export async function pushQueue(page: any, log: (m: string) => void, max = 3) {
     SET status='running', updated_at=now()
     WHERE reservation_id IN (
       SELECT reservation_id FROM direct_book_pushes
-      WHERE status='queued' OR (status='running' AND updated_at < now() - interval '15 minutes') OR (status='failed' AND attempts < 3 AND updated_at < now() - interval '20 minutes')
+      WHERE status='queued'
+         OR (status='running' AND updated_at < now() - interval '10 minutes')
+         OR (status='failed' AND attempts < 3 AND updated_at < now() - interval '15 seconds')
       ORDER BY created_at LIMIT $1
       FOR UPDATE SKIP LOCKED
     )
