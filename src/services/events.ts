@@ -12,6 +12,14 @@ export type Loc = { en?: string; ar?: string; [k: string]: string | undefined };
 export type EventOption = { key: string; en: string; ar: string; hidden?: boolean };
 /** Choices shown on the website booking form (hidden ones stay for the POS and old bookings). */
 export const visibleOptions = (ev: { options?: EventOption[] | null }) => (ev.options ?? []).filter((o) => !o.hidden);
+/** Breakfast events: the 1st booking choice is «Breakfast 1» of the weekly menu, the 2nd «Breakfast 2» (slot 0 / 1). */
+export const isBreakfastEv = (ev: { menu_kind?: string | null; title?: { en?: string; ar?: string } | null; slug?: string }) =>
+  ev.menu_kind === 'breakfast' || (ev.menu_kind == null && /breakfast|فطور|فطار/i.test(`${ev.title?.en ?? ''} ${ev.title?.ar ?? ''} ${ev.slug ?? ''}`));
+export function breakfastSlotOf(ev: { menu_kind?: string | null; title?: { en?: string; ar?: string } | null; slug?: string; options?: EventOption[] | null }, optionKey?: string | null): number | null {
+  if (!optionKey || !isBreakfastEv(ev)) return null;
+  const i = (ev.options ?? []).findIndex((o) => o.key === optionKey);
+  return i === 0 || i === 1 ? i : null;
+}
 export type PayMethod = 'paymob' | 'instapay' | 'vodafone_cash' | 'cash';
 
 export type EventRow = Schedule & {
@@ -218,6 +226,14 @@ export async function createEventBooking(input: EventBookingInput) {
 
     // Dinner add-on: (ticket + dinner) × people. The ticket price stays in unit_price_cents; dinner is kept apart for the kitchen.
     const dinnerEach = input.dinner && ev.dinner_cents != null && Number(ev.dinner_cents) > 0 ? Number(ev.dinner_cents) : 0;
+    // A meal switched off for this date in Dashboard → Weekly menu (hidden / not available) can't be booked.
+    {
+      const { mealDayStatus, dayKey } = await import('./weekly-menu');
+      const st = await mealDayStatus(input.date, input.date);
+      if (dinnerEach > 0 && st[dayKey(input.date, 'dinner')]) throw new BookingError('INVALID_INPUT', 'dinner_off');
+      const slot = breakfastSlotOf(ev, input.optionKey);
+      if (slot != null && st[dayKey(input.date, 'breakfast', slot)]) throw new BookingError('INVALID_INPUT', 'meal_off');
+    }
     const total = (unit + dinnerEach + addonEach) * qty;
     const status = input.payMethod === 'cash' || total === 0 || isGuest ? 'pay_on_site' : 'awaiting_payment';
     // Deposit events: InstaPay / Vodafone Cash ask only the deposit now; the rest is paid at the villa (POS).

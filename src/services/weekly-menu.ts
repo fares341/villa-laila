@@ -466,3 +466,28 @@ export async function importMenu(days: MenuImportDay[], actor: string, meal: Mea
   }
   return { days: n, imageErrors };
 }
+
+/* ───────── A meal on a specific date: hidden or «not available» ───────── */
+
+export type DayStatus = 'hidden' | 'unavailable';
+/** Key: `${date}|${meal}|${slot}` (slot 0 for dinner; 0 / 1 for Breakfast 1 / 2). Missing = available. */
+export type DayStatusMap = Record<string, DayStatus>;
+export const dayKey = (date: string, meal: Meal, slot = 0) => `${date}|${meal}|${slot}`;
+
+export async function mealDayStatus(from: string, to: string): Promise<DayStatusMap> {
+  const rows = await q<{ d: string; meal: Meal; slot: number; status: DayStatus }>(
+    `SELECT to_char(day, 'YYYY-MM-DD') AS d, meal, slot, status FROM meal_day_status WHERE day BETWEEN $1::date AND $2::date`, [from, to]).catch(() => []);
+  return Object.fromEntries(rows.map((r) => [dayKey(r.d, r.meal, r.slot), r.status]));
+}
+
+/** Saves the status of every (date, meal, slot) sent; 'available' removes the row. */
+export async function saveMealDayStatus(items: { day: string; meal: Meal; slot: number; status: DayStatus | 'available' }[], actor: string) {
+  for (const it of items) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(it.day) || !['dinner', 'breakfast'].includes(it.meal) || !(it.slot >= 0 && it.slot <= 1)) continue;
+    if (it.status === 'available') await q(`DELETE FROM meal_day_status WHERE day=$1 AND meal=$2 AND slot=$3`, [it.day, it.meal, it.slot]);
+    else if (it.status === 'hidden' || it.status === 'unavailable')
+      await q(`INSERT INTO meal_day_status(day, meal, slot, status, updated_by) VALUES($1,$2,$3,$4,$5)
+               ON CONFLICT (day, meal, slot) DO UPDATE SET status=EXCLUDED.status, updated_at=now(), updated_by=EXCLUDED.updated_by`, [it.day, it.meal, it.slot, it.status, actor]);
+  }
+  await audit(actor, 'menu.day_status', 'meal_day_status', null, { changed: items.length });
+}

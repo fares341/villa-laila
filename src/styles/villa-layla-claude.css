@@ -2025,3 +2025,10 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 .evb-addon.off:hover { border-color: var(--color-border); }
 .evb-addon.off small { color: var(--color-text-secondary); }
 .evb-addon-link { margin-inline-start: auto; flex-shrink: 0; font-size: 13px; font-weight: 700; color: var(--color-primary-dark); text-decoration: underline; text-underline-offset: 3px; }
+
+/* A meal choice switched off for the chosen day (Weekly menu → Day by day) */
+.evb-opt.na { opacity: .6; cursor: not-allowed; border-style: dashed; }
+.evb-na { display: block; font-size: 12px; font-weight: 600; color: #9A3412; margin-top: 2px; }
+.wk-na { position: absolute; inset-inline-start: 12px; bottom: 12px; padding: 4px 10px; border-radius: 999px; background: #FFF1E6; color: #9A3412; font-size: 12.5px; font-weight: 800; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.wk-day.na { opacity: .6; }
+.evmeal.off .evmeal-body h2 { color: var(--color-text-secondary); }

@@ -21,6 +21,8 @@ const fmt = (cents: number, cur: string, ar: boolean) => {
 const BOOK_ERR: Record<string, { ar: string; en: string }> = {
   'invalid_input:attendees': { ar: 'اكتب اسم ورقم موبايل كل فرد جاي معاك.', en: 'Write the name and phone of every person coming with you.' },
   'invalid_input:pwyw': { ar: 'اكتب المبلغ اللي حابب تدفعه للتذاكر.', en: 'Write how much you would like to pay for the tickets.' },
+  'invalid_input:dinner_off': { en: 'Dinner isn’t available on that day. Untick dinner or pick another day.', ar: 'العشا مش متاح في اليوم ده. شيل العشا أو اختار يوم تاني.' },
+  'invalid_input:meal_off': { en: 'That meal isn’t available on that day. Pick another meal or another day.', ar: 'الوجبة دي مش متاحة في اليوم ده. اختار وجبة تانية أو يوم تاني.' },
   'invalid_input:addon_date': { ar: 'الإيفنت الإضافي مش موجود في اليوم ده. اختار يوم تاني أو شيله.', en: 'The extra event isn’t on that day. Pick another day or untick it.' },
   'no_availability:addon': { ar: 'الإيفنت الإضافي مفيهوش أماكن كفاية في اليوم ده.', en: 'There aren’t enough places left in the extra event on that day.' },
   no_availability: { ar: 'عذرًا، الأماكن المتبقية في هذا اليوم لا تكفي. اختر يومًا آخر أو عددًا أقل.', en: 'Sorry, there aren’t enough places left on that date. Pick another date or fewer tickets.' },
@@ -51,8 +53,11 @@ export function EventBooker(props: {
   /** Villa guests: pay what they want, a fixed price, or no villa-guest option. */
   guestMode?: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPct?: number | null;
   /** Other events the guest can add on the same day (only those happening on the chosen date are shown). */
+  /** Meals switched off on a date (Weekly menu → Day by day): dinner, and breakfast choices by key. */
+  mealDays?: Record<string, { dinner?: 'hidden' | 'unavailable'; opts?: Record<string, 'hidden' | 'unavailable'> }>;
   addons?: { id: string; title: string; priceCents: number; guestMode: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPriceCents: number | null; time: string; left: Record<string, number | null>; when?: string; next?: string | null; href?: string }[];
 }) {
+  const { mealDays = {} } = props;
   const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', addons = [] } = props;
   const show = (c: number) => (view ? showPrice(c, currency, view, lang) : fmt(c, currency, lang === 'ar'));
   const foreign = !!view && view.cur !== currency.toUpperCase();
@@ -183,7 +188,16 @@ export function EventBooker(props: {
   const dayAddons = addons.filter((a) => date in a.left && a.left[date] !== 0);
   const addon = dayAddons.find((a) => a.id === addonId) ?? null;
   const addonEach = !addon ? 0 : hotelGuest && addon.guestMode === 'pwyw' ? 0 : hotelGuest && addon.guestMode !== 'none' && addon.guestPriceCents != null ? addon.guestPriceCents : addon.priceCents;
-  const dinnerEach = dinner && dinnerCents != null && dinnerCents > 0 ? dinnerCents : 0;
+  // Meals switched off on the chosen day: dinner can't be added; a breakfast choice is hidden or greyed.
+  const dayOff = date ? mealDays[date] ?? {} : {};
+  const dinnerOff = dayOff.dinner ?? null;
+  const optOff = (k: string) => dayOff.opts?.[k] ?? null;
+  useEffect(() => {
+    if (dinnerOff && dinner) toggleDinner(false);
+    if (option && optOff(option)) { const ok = options.find((o) => !optOff(o.key)); if (ok) setOption(ok.key); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date]);
+  const dinnerEach = dinner && !dinnerOff && dinnerCents != null && dinnerCents > 0 ? dinnerCents : 0;
   const n = Math.min(qty, maxQty);
   // Hostel guest: the amount they want to pay for all the tickets (whole pounds; Arabic digits accepted).
   const pwywNum = Number(pwywStr.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[,\s]/g, ''));
@@ -282,12 +296,15 @@ export function EventBooker(props: {
         </div>
         {options.length > 0 && (
           <div className="evb-opts" role="radiogroup" aria-label={ar ? 'النوع' : 'Option'}>
-            {options.map((o) => (
-              <label key={o.key} className={`evb-opt ${option === o.key ? 'on' : ''}`}>
-                <input type="radio" name="option" value={o.key} checked={option === o.key} onChange={() => pickOption(o.key)} required />
-                <span>{o.label}</span>
-              </label>
-            ))}
+            {options.filter((o) => optOff(o.key) !== 'hidden').map((o) => {
+              const na = optOff(o.key) === 'unavailable';
+              return (
+                <label key={o.key} className={`evb-opt ${option === o.key && !na ? 'on' : ''} ${na ? 'na' : ''}`}>
+                  <input type="radio" name="option" value={o.key} checked={option === o.key && !na} disabled={na} onChange={() => pickOption(o.key)} required />
+                  <span>{o.label}{na && <small className="evb-na">{ar ? 'مش متاح اليوم ده' : 'Not available this day'}</small>}</span>
+                </label>
+              );
+            })}
           </div>
         )}
         {options.some((o) => isMealOption(o.label)) && !(dinnerCents != null && dinnerCents > 0) && <MealLink ar={ar} meal={dayMeal} day={dayName} onOpen={() => setMealOpen(true)} />}
@@ -319,7 +336,13 @@ export function EventBooker(props: {
             <p className="evb-fine">{ar ? 'المبلغ للتذاكر كلها وبتدفعه في الفيلا. بنتأكد إنك نازل عندنا بالاسم والرقم، والعشاء بسعره العادي.' : 'It covers all the tickets and is paid at the villa. We check your stay by name and phone; dinner is at its normal price.'}</p>
           </div>
         )}
-        {dinnerCents != null && dinnerCents > 0 && (
+        {dinnerCents != null && dinnerCents > 0 && dinnerOff === 'unavailable' && (
+          <div className="evb-addon off" aria-disabled="true">
+            <input type="checkbox" disabled aria-label={ar ? 'العشا' : 'Dinner'} />
+            <span className="evb-addon-t"><b>{ar ? 'العشا' : 'Dinner'}</b><small>{ar ? 'مش متاح في اليوم ده' : 'Not available on this day'}</small></span>
+          </div>
+        )}
+        {dinnerCents != null && dinnerCents > 0 && !dinnerOff && (
           <label className={`evb-addon ${dinner ? 'on' : ''}`}>
             <input type="checkbox" name="dinner" checked={dinner} onChange={(e) => toggleDinner(e.target.checked)} />
             <span className="evb-addon-t">

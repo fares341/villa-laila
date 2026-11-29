@@ -320,3 +320,26 @@ export async function deleteEventAction(f: FormData) {
   done(`«${title}» was permanently deleted`, `${P}?tab=events`);
 }
 
+
+/** Weekly menu → Day by day: each meal on each date is available, hidden, or shown as «not available». */
+export async function menuDayStatusAction(f: FormData) {
+  const u = await requireUser('events.manage');
+  const back = `${MENU}?view=days${f.get('start') ? `&start=${String(f.get('start'))}` : ''}`;
+  try {
+    const items: { day: string; meal: 'dinner' | 'breakfast'; slot: number; status: 'hidden' | 'unavailable' | 'available' }[] = [];
+    for (const [k, v] of f.entries()) {
+      const m = /^s_(\d{4}-\d{2}-\d{2})_(dinner|breakfast)_([01])$/.exec(k);
+      if (!m) continue;
+      const was = String(f.get(`was_${m[1]}_${m[2]}_${m[3]}`) ?? 'available');
+      if (String(v) === was) continue; // only what changed
+      items.push({ day: m[1], meal: m[2] as 'dinner' | 'breakfast', slot: Number(m[3]), status: String(v) as 'hidden' | 'unavailable' | 'available' });
+    }
+    const { saveMealDayStatus } = await import('@/services/weekly-menu');
+    await saveMealDayStatus(items, u.email);
+    revalidatePath(MENU); revalidatePath('/en'); revalidatePath('/ar');
+    redirect(`${back}&ok=${encodeURIComponent(items.length ? `Saved ${items.length} change(s)` : 'Nothing changed')}`);
+  } catch (e) {
+    if ((e as { digest?: string })?.digest?.startsWith?.('NEXT_REDIRECT')) throw e;
+    fail(e, back);
+  }
+}

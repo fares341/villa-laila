@@ -3,7 +3,8 @@ import { PageHeader, Card, Flash, Btn, BtnGhost, BtnDanger, Input, InputLg, Lbl,
 import { ImageInput } from '@/components/image-input';
 import { Icon } from '@/components/icons';
 import { ConfirmButton } from '@/components/ConfirmButton';
-import { weeklyMenu, listMealsLibrary, getLibraryMeal, WEEKDAYS, BREAKFAST_SLOTS } from '@/services/weekly-menu';
+import { weeklyMenu, listMealsLibrary, getLibraryMeal, WEEKDAYS, BREAKFAST_SLOTS, mealDayStatus, dayKey } from '@/services/weekly-menu';
+import { todayLocal, addDays } from '@/lib/dates';
 import {
   menuSaveDayAction,
   menuClearDayAction,
@@ -12,6 +13,7 @@ import {
   menuAssignMealAction,
   menuSaveLibraryMealAction,
   menuDeleteLibraryMealAction,
+  menuDayStatusAction,
 } from '../actions';
 
 export const dynamic = 'force-dynamic';
@@ -108,6 +110,13 @@ export default async function WeeklyMenuPage({ searchParams }: { searchParams: P
           >
             <Icon name="plus" size={15} />
             <span>➕ وجبة جديدة</span>
+          </a>
+          <a
+            href="/dashboard/events/menu?view=days"
+            className={`flex items-center gap-1.5 rounded-lg px-4 py-2 font-semibold transition ${view === 'days' ? 'bg-[#C5A880] text-cocoa-950 shadow-sm' : 'text-cocoa-800 hover:bg-cocoa-50'}`}
+          >
+            <Icon name="calendar-days" size={15} />
+            <span>يوم بيوم (Day by day)</span>
           </a>
         </div>
       </div>
@@ -529,6 +538,66 @@ export default async function WeeklyMenuPage({ searchParams }: { searchParams: P
           )}
         </>
       )}
+      {view === 'days' && <DayByDay start={sp.start} />}
     </>
+  );
+}
+
+/**
+ * Day by day: for each date of the coming weeks, each meal (dinner, Breakfast 1, Breakfast 2) is available, hidden
+ * (not shown that day) or «not available» (shown with a badge, can't be chosen or booked).
+ */
+async function DayByDay({ start }: { start?: string }) {
+  const today = todayLocal();
+  const from = start && /^\d{4}-\d{2}-\d{2}$/.test(start) && start >= today ? start : today;
+  const days = Array.from({ length: 28 }, (_, i) => addDays(from, i));
+  const [dinner, breakfast, st] = await Promise.all([weeklyMenu('dinner'), weeklyMenu('breakfast'), mealDayStatus(days[0], days[days.length - 1])]);
+  const wd = (d: string) => new Date(d + 'T12:00:00Z').getUTCDay();
+  const name = (m: { title: { en?: string; ar?: string } } | null | undefined) => (m ? m.title.ar || m.title.en || '—' : '—');
+  const cols: { meal: 'dinner' | 'breakfast'; slot: number; label: string; title: (d: string) => string }[] = [
+    { meal: 'dinner', slot: 0, label: 'Dinner · العشا', title: (d) => name(dinner[wd(d)]) },
+    { meal: 'breakfast', slot: 0, label: 'Breakfast 1 · الفطار الأول', title: () => name(breakfast[0]) },
+    { meal: 'breakfast', slot: 1, label: 'Breakfast 2 · الفطار التاني', title: () => name(breakfast[1]) },
+  ];
+  const OPTS: [string, string][] = [['available', 'Available · متاحة'], ['unavailable', 'Not available · مش متاحة'], ['hidden', 'Hidden · مخفية']];
+  const tone = (s: string) => (s === 'hidden' ? 'border-slate-400 bg-slate-100' : s === 'unavailable' ? 'border-amber-400 bg-amber-50' : 'border-cocoa-200 bg-white');
+  return (
+    <Card title="Meals day by day · الوجبات يوم بيوم">
+      <p className="mb-3 text-sm text-slate-600">
+        <b>Hidden</b>: the meal isn’t shown on the website that day. <b>Not available</b>: it is shown with a «not available» badge and can’t be chosen or booked (dinner add-on or breakfast choice). Everything else stays as the weekly menu.
+      </p>
+      <div className="mb-3 flex flex-wrap gap-2 text-sm">
+        {from > today && <a className={BtnGhost} href={`/dashboard/events/menu?view=days&start=${addDays(from, -28) < today ? today : addDays(from, -28)}`}>← Earlier</a>}
+        <a className={BtnGhost} href={`/dashboard/events/menu?view=days&start=${addDays(from, 28)}`}>Next 4 weeks →</a>
+      </div>
+      <form action={menuDayStatusAction}>
+        <input type="hidden" name="start" value={from} />
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead><tr className="text-start text-xs text-slate-500"><th className="py-2 text-start">Date</th>{cols.map((c) => <th key={c.label} className="py-2 text-start">{c.label}</th>)}</tr></thead>
+            <tbody>
+              {days.map((d) => (
+                <tr key={d} className={`border-t border-slate-100 ${wd(d) === 5 ? 'bg-cocoa-50/40' : ''}`}>
+                  <td className="whitespace-nowrap py-2 pe-3 font-semibold text-cocoa-800">{new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(d + 'T12:00:00Z'))}{d === today && <span className="ms-1.5 rounded bg-cocoa-800 px-1.5 text-[10px] text-white">Today</span>}</td>
+                  {cols.map((c) => {
+                    const cur = st[dayKey(d, c.meal, c.slot)] ?? 'available';
+                    return (
+                      <td key={c.label} className="py-1.5 pe-3">
+                        <div className="text-[11px] text-slate-500" dir="auto">{c.title(d)}</div>
+                        <input type="hidden" name={`was_${d}_${c.meal}_${c.slot}`} value={cur} />
+                        <select name={`s_${d}_${c.meal}_${c.slot}`} defaultValue={cur} aria-label={`${c.label} ${d}`} className={`mt-0.5 h-9 w-full rounded-lg border px-2 text-sm ${tone(cur)}`}>
+                          {OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </select>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <button className={Btn + ' mt-4'}><Icon name="check" size={16} /> Save · حفظ</button>
+      </form>
+    </Card>
   );
 }

@@ -15,7 +15,7 @@ import { showPrice } from '@/lib/display-currency';
 import { visitorPriceView } from '@/services/visitor-currency';
 import { scheduleLabel, timeLabel, dateLabel } from '@/lib/event-dates';
 import { EventBooker } from './event-booker';
-import { weeklyMenu, breakfastPair } from '@/services/weekly-menu';
+import { weeklyMenu, breakfastPair, mealDayStatus, dayKey } from '@/services/weekly-menu';
 import { BreakfastPair } from './breakfast-pair';
 import { StoryStrip, type Story } from './story-strip';
 import { EventAbout } from './event-about';
@@ -41,6 +41,8 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 const ERR: Record<string, { en: string; ar: string }> = {
   'invalid_input:attendees': { en: 'Write the name and phone of every person coming with you.', ar: 'اكتب اسم ورقم موبايل كل فرد جاي معاك.' },
   'invalid_input:pwyw': { en: 'Write how much you would like to pay for the tickets.', ar: 'اكتب المبلغ اللي حابب تدفعه للتذاكر.' },
+  'invalid_input:dinner_off': { en: 'Dinner isn’t available on that day. Untick dinner or pick another day.', ar: 'العشا مش متاح في اليوم ده. شيل العشا أو اختار يوم تاني.' },
+  'invalid_input:meal_off': { en: 'That meal isn’t available on that day. Pick another meal or another day.', ar: 'الوجبة دي مش متاحة في اليوم ده. اختار وجبة تانية أو يوم تاني.' },
   'invalid_input:addon_date': { en: 'The extra event isn’t on that day. Pick another day or untick it.', ar: 'الإيفنت الإضافي مش موجود في اليوم ده. اختار يوم تاني أو شيله.' },
   'no_availability:addon': { en: 'There aren’t enough places left in the extra event on that day.', ar: 'الإيفنت الإضافي مفيهوش أماكن كفاية في اليوم ده.' },
   no_availability: { en: 'Sorry, there aren’t enough places left on that date. Pick another date or fewer tickets.', ar: 'عذرًا، الأماكن المتبقية في هذا اليوم لا تكفي. اختر يومًا آخر أو عددًا أقل.' },
@@ -113,6 +115,15 @@ export default async function EventPage({ params, searchParams }: { params: Prom
     };
   }));
   const linkedCards = addonRows.map((a) => toEventCard(a, lang, view));
+  // Meals switched off on a given date (Dashboard → Weekly menu → Day by day): hidden or «not available».
+  const dayStatus = ev.dates.length ? await mealDayStatus(ev.dates[0], ev.dates[ev.dates.length - 1]) : {};
+  const bfEvent = menuKind === 'breakfast' || isBreakfastEvent;
+  const mealDays = Object.fromEntries(ev.dates.slice(0, 60).map((d) => {
+    const dn = dayStatus[dayKey(d, 'dinner')];
+    const opts = Object.fromEntries(bfEvent ? (ev.options ?? []).map((o, i) => [o.key, i < 2 ? dayStatus[dayKey(d, 'breakfast', i)] : undefined]).filter(([, v]) => v) : []);
+    return [d, { ...(dn ? { dinner: dn } : {}), ...(Object.keys(opts).length ? { opts } : {}) }];
+  }).filter(([, v]) => Object.keys(v as object).length));
+  const dinnerDays = Object.fromEntries(ev.dates.slice(0, 60).map((d) => [d, dayStatus[dayKey(d, 'dinner')]]).filter(([, v]) => v));
   const hasMenu = Object.values(menu).some(Boolean);
   const errMsg = sp.error ? L(ERR[sp.error] ?? ERR[sp.error.split(':')[0]] ?? ERR.generic) : null;
   const schedule = scheduleLabel(ev, lang, (d) => dateLabel(d, lang, { weekday: 'long', day: 'numeric', month: 'long' }));
@@ -174,9 +185,9 @@ export default async function EventPage({ params, searchParams }: { params: Prom
           {breakfasts.length > 0 && !ev.dinner_cents
             ? <BreakfastPair ar={isAr} meals={breakfasts} />
             : ev.dinner_cents
-            ? <WeekMenuCard ar={isAr} menu={dinnerMenu} dates={dates} initialDate={initialDate} today={todayLocal()} priceLabel={showPrice(ev.dinner_cents, ev.currency, view, lang)} />
+            ? <WeekMenuCard ar={isAr} menu={dinnerMenu} dayStatus={dinnerDays} dates={dates} initialDate={initialDate} today={todayLocal()} priceLabel={showPrice(ev.dinner_cents, ev.currency, view, lang)} />
             : (hasMenu || Object.values(dinnerMenu).some(Boolean)) && dates.length
-              ? <WeekMenuCard ar={isAr} menu={dinnerMenu} dates={dates} initialDate={initialDate} today={todayLocal()} fallback={false} />
+              ? <WeekMenuCard ar={isAr} menu={dinnerMenu} dayStatus={dinnerDays} dates={dates} initialDate={initialDate} today={todayLocal()} fallback={false} />
               : <MealGallery lang={lang} photos={meals.map((m) => ({ id: m.id, src: m.src, caption: m.caption }))} />}
           <aside className="evd-book" id="book" aria-labelledby="bookH">
             <h2 id="bookH">{isAr ? 'احجز تذكرتك' : 'Book your ticket'}</h2>
@@ -199,6 +210,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               </div>
             ) : (
               <EventBooker
+                mealDays={mealDays}
                 lang={lang}
                 slug={ev.slug}
                 dates={dates}
