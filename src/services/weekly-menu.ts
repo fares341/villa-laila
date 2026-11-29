@@ -169,7 +169,7 @@ export async function assignMealToDay(weekday: number, mealId: string, actor: st
 
   await q(`
     INSERT INTO weekly_menu(weekday, title, dishes, description, photo, photo_mime, image_url, updated_at, meal, meal_id)
-    VALUES($1, $2, $3, $4, $5, $6, $7, now(), $8, $9)
+    VALUES($1::smallint, $2::jsonb, $3::jsonb, $4::jsonb, $5::bytea, $6::text, $7::text, now(), $8::text, $9::uuid)
     ON CONFLICT (meal, weekday) DO UPDATE SET
       title = EXCLUDED.title,
       dishes = EXCLUDED.dishes,
@@ -228,12 +228,12 @@ export async function saveLibraryMeal(
   if (targetId) {
     await q(`
       UPDATE meals_library
-      SET title = $1, dishes = $2, description = $3,
-          photo = COALESCE($4, CASE WHEN $6 IS NOT NULL THEN NULL ELSE photo END),
-          photo_mime = COALESCE($5, CASE WHEN $6 IS NOT NULL THEN NULL ELSE photo_mime END),
-          image_url = COALESCE($6, CASE WHEN $4 IS NOT NULL THEN NULL ELSE image_url END),
+      SET title = $1::jsonb, dishes = $2::jsonb, description = $3::jsonb,
+          photo = COALESCE($4::bytea, CASE WHEN $6::text IS NOT NULL THEN NULL ELSE photo END),
+          photo_mime = COALESCE($5::text, CASE WHEN $6::text IS NOT NULL THEN NULL ELSE photo_mime END),
+          image_url = COALESCE($6::text, CASE WHEN $4::bytea IS NOT NULL THEN NULL ELSE image_url END),
           updated_at = now()
-      WHERE id = $7 AND meal = $8
+      WHERE id = $7::uuid AND meal = $8::text
     `, [
       JSON.stringify(title),
       JSON.stringify(dishes),
@@ -252,14 +252,14 @@ export async function saveLibraryMeal(
           photo = l.photo, photo_mime = l.photo_mime, image_url = l.image_url,
           updated_at = now()
       FROM meals_library l
-      WHERE weekly_menu.meal_id = l.id AND l.id = $1 AND weekly_menu.meal = $2
+      WHERE weekly_menu.meal_id = l.id AND l.id = $1::uuid AND weekly_menu.meal = $2::text
     `, [targetId, meal]);
 
     await audit(actor, 'menu.update_library_meal', 'meals_library', targetId, { title, meal });
   } else {
     const res = await q<any>(`
       INSERT INTO meals_library(meal, title, dishes, description, photo, photo_mime, image_url, created_at, updated_at)
-      VALUES($1, $2, $3, $4, $5, $6, $7, now(), now())
+      VALUES($1::text, $2::jsonb, $3::jsonb, $4::jsonb, $5::bytea, $6::text, $7::text, now(), now())
       RETURNING id
     `, [
       meal,
@@ -343,12 +343,12 @@ export async function saveDay(weekday: number, input: DayInput, actor: string, m
   if (libId) {
     await q(`
       UPDATE meals_library
-      SET title = $1, dishes = $2, description = $3,
-          photo = COALESCE($4, CASE WHEN $6 IS NOT NULL THEN NULL ELSE photo END),
-          photo_mime = COALESCE($5, CASE WHEN $6 IS NOT NULL THEN NULL ELSE photo_mime END),
-          image_url = COALESCE($6, CASE WHEN $4 IS NOT NULL THEN NULL ELSE image_url END),
+      SET title = $1::jsonb, dishes = $2::jsonb, description = $3::jsonb,
+          photo = COALESCE($4::bytea, CASE WHEN $6::text IS NOT NULL THEN NULL ELSE photo END),
+          photo_mime = COALESCE($5::text, CASE WHEN $6::text IS NOT NULL THEN NULL ELSE photo_mime END),
+          image_url = COALESCE($6::text, CASE WHEN $4::bytea IS NOT NULL THEN NULL ELSE image_url END),
           updated_at = now()
-      WHERE id = $7 AND meal = $8
+      WHERE id = $7::uuid AND meal = $8::text
     `, [
       JSON.stringify(title),
       JSON.stringify(dishes),
@@ -362,7 +362,7 @@ export async function saveDay(weekday: number, input: DayInput, actor: string, m
   } else {
     const ins = await q<any>(`
       INSERT INTO meals_library(meal, title, dishes, description, photo, photo_mime, image_url, created_at, updated_at)
-      VALUES($1, $2, $3, $4, $5, $6, $7, now(), now())
+      VALUES($1::text, $2::jsonb, $3::jsonb, $4::jsonb, $5::bytea, $6::text, $7::text, now(), now())
       RETURNING id
     `, [
       meal,
@@ -378,7 +378,7 @@ export async function saveDay(weekday: number, input: DayInput, actor: string, m
 
   await q(`
     INSERT INTO weekly_menu(weekday, title, dishes, description, photo, photo_mime, image_url, updated_at, meal, meal_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8,$9)
+    VALUES($1::smallint, $2::jsonb, $3::jsonb, $4::jsonb, $5::bytea, $6::text, $7::text, now(), $8::text, $9::uuid)
     ON CONFLICT (meal, weekday) DO UPDATE SET 
       title = EXCLUDED.title, 
       dishes = EXCLUDED.dishes, 

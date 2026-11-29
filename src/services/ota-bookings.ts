@@ -121,6 +121,7 @@ export async function createOtaBooking(v: OtaInput) {
 export async function listOta(channel: ChannelKey) {
   const ch = CHANNELS[channel];
   const collectFilter = ch.source === 'expedia' ? (channel === 'expedia_collect' ? `AND r.channel_collect='channel'` : `AND COALESCE(r.channel_collect,'property')<>'channel'`) : '';
+  const websiteFilter = channel === 'website' ? `AND r.channel_ref IS NOT NULL` : '';
   return q<any>(`
     SELECT r.id, r.reference, r.channel_ref, r.status, r.check_in, r.check_out, r.guests_count, r.channel_collect, r.channel_prepaid_cents, r.channel_commission_cents,
       folio_charges(r.id)::bigint charges, g.full_name, g.nationality, t.name tname,
@@ -130,12 +131,12 @@ export async function listOta(channel: ChannelKey) {
          WHERE ru.reservation_id=r.id AND ru.active GROUP BY rm.name, tt.kind) x) beds,
       COALESCE((SELECT sum(amount_cents) FROM payments p WHERE p.reservation_id=r.id AND p.status='verified'),0)::bigint paid
     FROM reservations r JOIN guests g ON g.id=r.guest_id JOIN room_types t ON t.id=r.room_type_id
-    WHERE r.source=$1 ${collectFilter} AND r.check_out >= current_date - 30
+    WHERE r.source=$1 ${collectFilter} ${websiteFilter} AND r.check_out >= current_date - 30
     ORDER BY (r.status IN ('pending','confirmed','checked_in') AND r.check_out >= current_date) DESC, r.check_in, r.created_at DESC LIMIT 200`, [ch.source]);
 }
 
 export async function otaCounts(): Promise<Record<ChannelKey, number>> {
-  const rows = await q<any>(`SELECT source, channel_collect, count(*)::int n FROM reservations WHERE source IN ('booking_com','airbnb','hostelworld','expedia','agoda','website','walk_in') AND status IN ('pending','confirmed','checked_in') AND check_out >= current_date GROUP BY 1,2`);
+  const rows = await q<any>(`SELECT source, channel_collect, count(*)::int n FROM reservations WHERE source IN ('booking_com','airbnb','hostelworld','expedia','agoda','website','walk_in') AND status IN ('pending','confirmed','checked_in') AND check_out >= current_date AND (source <> 'website' OR channel_ref IS NOT NULL) GROUP BY 1,2`);
   const out: any = { booking_com: 0, airbnb: 0, hostelworld: 0, expedia_collect: 0, expedia_hotel: 0, agoda: 0, website: 0, walk_in: 0 };
   for (const r of rows) { const k = channelOf(r.source, r.channel_collect); if (k) out[k] += r.n; }
   return out;

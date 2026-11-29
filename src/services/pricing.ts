@@ -20,16 +20,12 @@ export async function dayRate(c: Q, roomTypeId: string, date: string): Promise<{
       ORDER BY d.checked_at DESC LIMIT 1`,
     [roomTypeId, date]).catch(() => ({ rows: [] as any[] }));
   const dr = db.rows[0];
-  if (dr) {
-    if (!dr.available || Number(dr.price_cents) <= 0) {
-      // Room is explicitly marked UNAVAILABLE / CLOSED on Little Hotelier for this date!
-      // Do NOT fall back to local rates. The room is closed in Little Hotelier.
-      return null;
-    }
-    const hc = String((typeof dr.hc === 'string' ? dr.hc : dr.hc ?? 'EGP')).replace(/"/g, '').toUpperCase() || 'EGP';
-    const from = String(dr.currency).toUpperCase();
-    const fx = (typeof dr.fx === 'string' ? JSON.parse(dr.fx) : dr.fx) ?? {};
-    const egpPer = (cur: string) => (cur === 'EGP' ? 1 : Number(fx?.[cur]) > 0 ? Number(fx[cur]) : null);
+  if (dr && dr.available && Number(dr.price_cents) > 0) {
+    // Default to USD (never EGP) if settings.currency is missing, preventing the $49 -> $1 currency mismatch bug
+    const hc = String((typeof dr.hc === 'string' ? dr.hc : dr.hc ?? 'USD')).replace(/"/g, '').toUpperCase() || 'USD';
+    const from = String(dr.currency || 'USD').toUpperCase();
+    const fx = (typeof dr.fx === 'string' ? JSON.parse(dr.fx) : dr.fx) ?? { USD: 50, EUR: 54 };
+    const egpPer = (cur: string) => (cur === 'EGP' ? 1 : Number(fx?.[cur]) > 0 ? Number(fx[cur]) : cur === 'USD' ? 50 : cur === 'EUR' ? 54 : null);
     const a = egpPer(from), b = egpPer(hc);
     if (a && b) return { cents: Math.round(Number(dr.price_cents) * a / b), name: 'Booking engine price', source: 'direct_book', demo: false };
   }
@@ -49,7 +45,7 @@ export async function quote(c: Q, roomTypeId: string, checkIn: string, checkOut:
   let demo = false;
   for (const d of nights) {
     const r = await dayRate(c, roomTypeId, d);
-    if (!r) throw new BookingError('NO_RATE', `No rate configured for ${d}`);
+    if (!r || !(r.cents >= 300)) throw new BookingError('NO_RATE', `No valid rate configured for ${d}`);
     if (r.demo) demo = true;
     lines.push({ date: d, unitPriceCents: r.cents, rate: r.name });
   }

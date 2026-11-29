@@ -80,14 +80,22 @@ export async function availabilityFor(checkIn: string, checkOut: string, guests:
   for (const t of types) {
     const free = await freeUnits(c, t.id, checkIn, checkOut);
     const dd: any = dmap.get(t.code);
-    const closedOnline = !!dd && (!dd.ok || dd.n < nights);
-    const picked = closedOnline ? null : pickUnits(t.kind, free, guests);
+    const picked = pickUnits(t.kind, free, guests);
     let perUnit: number | null = null, total: number | null = null, missing = false, demo = false;
     if (picked) {
       try { const qt = await quote(c, t.id, checkIn, checkOut, picked.length); perUnit = qt.perUnitCents; total = qt.totalCents; demo = qt.demo; }
       catch (e) { if (e instanceof BookingError && e.code === 'NO_RATE') missing = true; else throw e; }
     }
-    out.push({ roomTypeId: t.id, code: t.code, kind: t.kind, name: t.name, description: t.description, freeCount: free.length, canFit: !!picked && !missing && perUnit !== null, nights, perUnitCents: perUnit, totalCents: total, priceMissing: missing, demoPrice: demo, gender: t.gender, photos: t.photos ?? [], details: t.details ?? {}, terms: dd ? { cancellation: dd.cancellation, deposit: dd.deposit } : null, closedOnline });
+    // Strictly require that EVERY single night of the stay is recorded in direct_prices AND is available:
+    const isClosedOnline = !dd || dd.n !== nights || !dd.ok;
+    const canFit = !!picked && !missing && perUnit !== null && !isClosedOnline;
+    out.push({
+      roomTypeId: t.id, code: t.code, kind: t.kind, name: t.name, description: t.description,
+      freeCount: free.length, canFit, nights, perUnitCents: perUnit, totalCents: total,
+      priceMissing: missing, demoPrice: demo, gender: t.gender, photos: t.photos ?? [], details: t.details ?? {},
+      terms: dd ? { cancellation: dd.cancellation, deposit: dd.deposit } : null,
+      closedOnline: isClosedOnline || free.length === 0,
+    });
   }
   return out;
 }

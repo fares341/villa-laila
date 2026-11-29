@@ -4,7 +4,11 @@ export type VideoEmbed = { kind: 'iframe' | 'mp4'; src: string; source: string }
 
 export function toEmbed(raw: string): VideoEmbed | null {
   const u = raw.trim();
-  if (!/^https:\/\//.test(u)) return null;
+  if (!u) return null;
+  if (u.startsWith('/api/media/') || /\.(mp4|mov|webm|m4v)(\?|$)/i.test(u)) {
+    return { kind: 'mp4', src: u, source: u };
+  }
+  if (!/^https?:\/\//i.test(u)) return null;
   let m = u.match(/^https:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/);
   if (m) return { kind: 'iframe', src: `https://www.instagram.com/${m[1] === 'reels' ? 'reel' : m[1]}/${m[2]}/embed`, source: u };
   m = u.match(/^https:\/\/(?:www\.)?tiktok\.com\/@[\w.]+\/video\/(\d+)/);

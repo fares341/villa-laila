@@ -35,10 +35,47 @@ export async function submitBooking(formData: FormData) {
   const ip = (h.get('x-forwarded-for') ?? 'unknown').split(',')[0].trim();
   if (!rateLimit('book:' + ip, 6, 10 * 60_000)) return back('rate_limit');
   const parsed = schema.safeParse(raw);
-  if (!parsed.success) return back('invalid_input');
+  if (!parsed.success) {
+    try {
+      const { notifyBookingFailure } = await import('@/services/admin-bot');
+      await notifyBookingFailure({
+        fullName: `${raw.firstName || ''} ${raw.lastName || ''}`.trim(),
+        email: raw.email,
+        phone: raw.phone,
+        checkIn: raw.checkIn,
+        checkOut: raw.checkOut,
+        guests: Number(raw.guests) || 1,
+        roomTypeId: raw.roomTypeId,
+        payMethod: raw.payMethod,
+        error: `بيانات الإدخال غير مكتملة أو غير صالحة: ${parsed.error.errors.map((err) => `${err.path.join('.')}: ${err.message}`).join(', ')}`,
+      });
+    } catch {}
+    return back('invalid_input');
+  }
   const v = parsed.data;
-  if (v.email.toLowerCase() !== v.emailConfirm.toLowerCase()) return back('invalid_input');
   const fullName = `${v.firstName} ${v.lastName}`.replace(/\s+/g, ' ').trim();
+  if (v.email.toLowerCase() !== v.emailConfirm.toLowerCase()) {
+    try {
+      const { notifyBookingFailure } = await import('@/services/admin-bot');
+      await notifyBookingFailure({
+        fullName, email: v.email, phone: v.phone, checkIn: v.checkIn, checkOut: v.checkOut, guests: v.guests, roomTypeId: v.roomTypeId, payMethod: v.payMethod,
+        error: 'تأكيد البريد الإلكتروني غير متطابق',
+      });
+    } catch {}
+    return back('invalid_input');
+  }
+  // Idempotency check: if the guest double-clicked submit and an identical booking was created in the last 3 minutes, redirect straight to it!
+  const dupRecent = (await q<any>(
+    `SELECT r.reference FROM reservations r JOIN guests g ON g.id=r.guest_id
+     WHERE lower(g.email)=lower($1) AND r.room_type_id=$2 AND r.check_in=$3::date AND r.check_out=$4::date
+       AND r.guests_count=$5 AND r.source='website' AND r.status IN ('pending','confirmed')
+       AND r.created_at > now() - interval '3 minutes'
+     ORDER BY r.created_at DESC LIMIT 1`,
+    [v.email, v.roomTypeId, v.checkIn, v.checkOut, v.guests]
+  ))[0];
+  if (dupRecent?.reference) {
+    redirect(`/${lang}/booked/${dupRecent.reference}${v.payMethod === 'instapay' ? '?pay=instapay#pay' : ''}`);
+  }
   const recent = (await q<any>(`SELECT count(*)::int n FROM reservations r JOIN guests g ON g.id=r.guest_id WHERE lower(g.email)=lower($1) AND r.source='website' AND r.created_at > now() - interval '1 hour'`, [v.email]))[0].n;
   if (recent >= 3) return back('rate_limit');
   let ref: string;
@@ -52,11 +89,12 @@ export async function submitBooking(formData: FormData) {
     // The same details the booking engine asks for: address on the guest, arrival time on the booking.
     await q(`UPDATE guests SET address=$2 WHERE id=$1`, [res.guest_id, JSON.stringify({ line1: v.address1, line2: v.address2 || null, city: v.city, state: v.state || null, postcode: v.postcode, country: v.country })]);
     await q(`UPDATE reservations SET arrival_time=$2 WHERE id=$1`, [res.id, v.arrivalTime || null]);
-    // Paid online: the beds are held 45 minutes for the payment; once Paymob confirms it, they stay held until reception confirms.
+    // Paid online: the beds are held for the temporary hold duration (default 15 minutes) for the payment; once confirmed, reception reviews it.
     if (v.payMethod === 'paymob') {
-      // Only the deposit is paid online (the booking engine's %, default 10); the rest is collected at the hotel.
+      const { getSetting } = await import('@/services/settings');
+      const holdMin = Number(await getSetting<number>('temp_hold_minutes')) || 15;
       const pct = await websiteDepositPct(v.roomTypeId, v.checkIn);
-      await q(`UPDATE reservations SET hold_expires_at=now() + interval '45 minutes', deposit_cents=GREATEST(100, round(total_cents * $2::numeric / 100)) WHERE id=$1 AND status='pending'`, [res.id, pct]);
+      await q(`UPDATE reservations SET hold_expires_at=now() + ($3 || ' minutes')::interval, deposit_cents=GREATEST(100, round(total_cents * $2::numeric / 100)) WHERE id=$1 AND status='pending'`, [res.id, pct, String(holdMin)]);
     }
     // Owner's Telegram notification (always awaited before redirect)
     try {
@@ -74,7 +112,20 @@ export async function submitBooking(formData: FormData) {
         console.error('[direct push queue]', e?.message);
       }
     }
-  } catch (e) {
+  } catch (e: any) {
+    try {
+      const { notifyBookingFailure } = await import('@/services/admin-bot');
+      const errMsg = e instanceof BookingError
+        ? `BookingError [${e.code}]: ${e.message || e.code}`
+        : (e?.message || String(e));
+      await notifyBookingFailure({
+        fullName, email: v.email, phone: v.phone, checkIn: v.checkIn, checkOut: v.checkOut, guests: v.guests, roomTypeId: v.roomTypeId, payMethod: v.payMethod,
+        error: errMsg,
+        stack: e?.stack,
+      });
+    } catch (notifyErr) {
+      console.error('[notifyBookingFailure catch error]', notifyErr);
+    }
     if (e instanceof BookingError && e.code === 'POLICY_BLOCKED') return back('blocked_' + (((e.detail as any)?.key as string) ?? 'x'));
     if (e instanceof BookingError) return back(e.code.toLowerCase());
     console.error('[website booking]', e);

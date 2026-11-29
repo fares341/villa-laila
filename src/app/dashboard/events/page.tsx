@@ -1,3 +1,4 @@
+import { ConfirmButton } from '@/components/ConfirmButton';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
@@ -12,7 +13,7 @@ import { tr, eventProfit, listPublicEvents, hiddenReason, EVENT_COLS } from '@/s
 import { Icon } from '@/components/icons';
 import {
   checkInEventAction, cancelEventBookingAction, cancelEventDayAction, reopenEventDayAction, confirmEventBookingAction, findTicketAction,
-  saveWalletsAction, saveCommunityAction, saveAdminBotAction, testAdminBotAction, saveWhatsAppAction, moveEventAction,
+  saveWalletsAction, saveCommunityAction, saveAdminBotAction, testAdminBotAction, saveWhatsAppAction, moveEventAction, toggleEventActiveAction, deleteEventAction,
 } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -267,6 +268,32 @@ async function EventsList({ from, to, canEdit }: { from: string; to: string; can
           <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
             {canEdit && !why && <OrderButtons id={e.id} first={idx === 0} last={idx === list.length - 1} peers={list.map((x: any) => x.e.id).join(',')} />}
             {!why && <a className={BtnGhost} href={`/en/events/${e.slug}`} target="_blank" rel="noopener">View</a>}
+            {canEdit && (
+              <form action={toggleEventActiveAction} className="inline">
+                <input type="hidden" name="id" value={e.id} />
+                <input type="hidden" name="active" value={e.active ? '0' : '1'} />
+                <button
+                  type="submit"
+                  title={e.active ? 'Hide from website (إخفاء عن الموقع)' : 'Publish on website (نشر على الموقع)'}
+                  className={`${BtnGhost} text-xs flex items-center gap-1 ${e.active ? 'text-amber-800 hover:bg-amber-50' : 'text-emerald-800 hover:bg-emerald-50'}`}
+                >
+                  <Icon name={e.active ? 'eye-off' : 'eye'} size={14} />
+                  {e.active ? 'Hide' : 'Publish'}
+                </button>
+              </form>
+            )}
+            {canEdit && (
+              <form action={deleteEventAction} className="inline">
+                <input type="hidden" name="id" value={e.id} />
+                <ConfirmButton
+                  message={`Are you sure you want to permanently delete «${tr(e.title, 'en')}»? This cannot be undone.`}
+                  className={`${BtnGhost} text-xs flex items-center gap-1 text-red-700 hover:bg-red-50`}
+                >
+                  <Icon name="trash" size={14} />
+                  Delete
+                </ConfirmButton>
+              </form>
+            )}
             {canEdit && <Link href={`/dashboard/events/edit/${e.id}`} className={Btn + ' ms-auto'}>Edit</Link>}
           </div>
         </div>
@@ -281,8 +308,12 @@ async function EventsList({ from, to, canEdit }: { from: string; to: string; can
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{shown.map((r, i) => card(r, i, shown))}</div>
       {hidden.length > 0 && (
-        <details className="mt-8">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-700">Hidden from the website ({hidden.length})</summary>
+        <details className="mt-10 border-t border-slate-200 pt-6" open>
+          <summary className="cursor-pointer select-none text-base font-bold text-slate-800 flex items-center gap-2">
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-100 text-xs font-bold text-amber-900">{hidden.length}</span>
+            Hidden / Draft Events · فعاليات مخفية كمسودة ({hidden.length})
+          </summary>
+          <p className="mt-1 text-xs text-slate-500">These events are not visible on the website. Click «Publish» to show on the website, or «Delete» to remove.</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{hidden.map((r, i) => card(r, i, hidden))}</div>
         </details>
       )}

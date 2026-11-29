@@ -65,8 +65,8 @@ async function createReservationCore(input: CreateInput) {
 
   const rules = await activeRules();
 
-  const holdHours = await getSetting<number>('pending_hold_hours');
-  const holdMin = await getSetting<number>('temp_hold_minutes');
+  const holdHours = Number(await getSetting<number>('pending_hold_hours')) || 24;
+  const holdMin = Number(await getSetting<number>('temp_hold_minutes')) || 45;
 
   try {
     return await tx(async (c) => {
@@ -85,22 +85,22 @@ async function createReservationCore(input: CreateInput) {
 
       const free = await freeUnits(cq, input.roomTypeId, input.checkIn, input.checkOut);
 
-      // Real-time Little Hotelier check: never allow booking a room that is closed or sold out on direct-book
-      if (input.source === 'website') {
+      if (['website', 'telegram', 'whatsapp'].includes(input.source)) {
         const dpCheck = await cq.query(
           `WITH latest_dp AS (
-             SELECT DISTINCT ON (stay_date) available
+             SELECT DISTINCT ON (stay_date) stay_date, available
              FROM direct_prices
              WHERE room_code=$1 AND stay_date >= $2::date AND stay_date < $3::date
              ORDER BY stay_date, checked_at DESC
            )
            SELECT count(*)::int AS n, bool_and(available) AS ok FROM latest_dp`,
           [t.code, input.checkIn, input.checkOut]
-        ).catch(() => ({ rows: [] as any[] }));
+        );
         const nights = nightsBetween(input.checkIn, input.checkOut);
-        const dp = dpCheck.rows[0];
-        if (dp && dp.n > 0 && (!dp.ok || dp.n < nights)) {
-          throw new BookingError('NO_AVAILABILITY', 'This room is closed or no longer available for the selected dates');
+        const dpCount = Number(dpCheck.rows[0]?.n || 0);
+        const dpOk = dpCheck.rows[0]?.ok === true;
+        if (dpCount !== nights || !dpOk) {
+          throw new BookingError('NO_AVAILABILITY', 'This room is sold out online for these dates');
         }
       }
 
@@ -123,7 +123,7 @@ async function createReservationCore(input: CreateInput) {
 
       const guestId = await upsertGuest(cq, input.guest);
       const expiresAt = input.status === 'confirmed' ? null : new Date(Date.now() + (input.status === 'hold' ? holdMin * 60_000 : holdHours * 3_600_000));
-      const currency = await getSetting<string>('currency', cq);
+      const currency = (await getSetting<string>('currency', cq)) || 'USD';
 
       let reservation: any;
       for (let attempt = 0; attempt < 5; attempt++) {

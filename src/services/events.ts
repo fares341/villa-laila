@@ -77,7 +77,7 @@ function toPublic(e: EventRow, w: Wallets, now = new Date()): PublicEvent {
 
 /** Why an event is not on the website right now (null = it is listed). Shown in the dashboard. */
 export function hiddenReason(e: EventRow, now = new Date()): string | null {
-  if (!e.active) return 'Not published (tick "Published on the website")';
+  if (!e.active) return 'Hidden from website (Draft / مخفي كمسودة)';
   if (!upcomingDates(e, 1, now).length) return e.recurrence === 'once' ? 'Its date has passed' : 'No date coming up (check weekdays / "repeat until")';
   return null;
 }
@@ -438,3 +438,46 @@ export async function setEventOptions(eventId: string, json: string, actor: stri
   await q(`UPDATE events SET options=$2::jsonb, updated_at=now() WHERE id=$1`, [eventId, JSON.stringify(out)]);
   await audit(actor, 'event.options', 'event', eventId, { options: out.map((o) => `${o.key}${o.hidden ? ' (hidden)' : ''}`) });
 }
+
+/**
+ * Permanently delete an event if it has no active or paid guest bookings.
+ * Cleans up unconfirmed/expired test bookings without payments, removes it from addon_event_ids in other events,
+ * deletes media, and removes the event row.
+ */
+export async function deleteEvent(eventId: string, actor: string): Promise<string> {
+  if (!eventId || !/^[0-9a-f-]{36}$/i.test(eventId)) throw new BookingError('INVALID_INPUT', 'Invalid event ID');
+  const rows = await q<any>(`SELECT id, slug, title FROM events WHERE id=$1`, [eventId]);
+  if (!rows.length) throw new BookingError('NOT_FOUND', 'Event not found');
+  const ev = rows[0];
+  const title = tr(ev.title, 'en') || ev.slug || 'Event';
+
+  // Check bookings
+  const bookings = await q<any>(`SELECT id, status, total_cents FROM event_bookings WHERE event_id=$1`, [eventId]);
+  const activeBookings = bookings.filter((b: any) => ['paid', 'pay_on_site', 'confirmed', 'pending_verification'].includes(b.status));
+  if (activeBookings.length > 0) {
+    throw new BookingError('CONFLICT', `Cannot delete «${title}» because it has ${activeBookings.length} booking(s). You can hide it from the website instead.`);
+  }
+
+  // If there are cancelled or expired holds without online payments, remove them
+  if (bookings.length > 0) {
+    const bIds = bookings.map((b: any) => b.id);
+    const payments = await q<any>(`SELECT id FROM online_payments WHERE event_booking_id = ANY($1::uuid[])`, [bIds]);
+    if (payments.length > 0) {
+      throw new BookingError('CONFLICT', `Cannot delete «${title}» because it has payment records. You can hide it from the website instead.`);
+    }
+    await q(`DELETE FROM event_bookings WHERE event_id=$1`, [eventId]);
+  }
+
+  // Remove from addon_event_ids in other events
+  await q(`UPDATE events SET addon_event_ids = array_remove(addon_event_ids, $1::uuid) WHERE $1::uuid = ANY(addon_event_ids)`, [eventId]);
+
+  // Remove event media
+  await q(`DELETE FROM event_media WHERE event_id=$1`, [eventId]);
+
+  // Delete event
+  await q(`DELETE FROM events WHERE id=$1`, [eventId]);
+
+  await audit(actor, 'event.delete', 'event', eventId, { title });
+  return title;
+}
+

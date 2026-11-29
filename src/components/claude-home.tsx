@@ -148,8 +148,11 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
     let active = true;
     const fetchLiveRates = async () => {
       try {
-        const queryDate = arrive || new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-        const res = await fetch(`/api/room-prices?date=${encodeURIComponent(queryDate)}`);
+        const queryIn = arrive || new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+        const url = depart && depart > queryIn
+          ? `/api/room-prices?checkIn=${encodeURIComponent(queryIn)}&checkOut=${encodeURIComponent(depart)}&guests=${encodeURIComponent(guests)}`
+          : `/api/room-prices?date=${encodeURIComponent(queryIn)}`;
+        const res = await fetch(url);
         if (!res.ok) return;
         const data = await res.json();
         if (active && data.rooms) {
@@ -160,14 +163,14 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
       }
     };
 
-    if (arrive) {
-      const timer = setTimeout(fetchLiveRates, 350);
+    if (arrive || depart) {
+      const timer = setTimeout(fetchLiveRates, 300);
       return () => {
         active = false;
         clearTimeout(timer);
       };
     }
-  }, [arrive]);
+  }, [arrive, depart, guests]);
 
   // Hero Slider data (3 real videos from Villa Layla) — the dashboard (Website → Home slider) replaces them.
   const BASE_SLIDES = [

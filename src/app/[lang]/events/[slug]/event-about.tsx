@@ -1,11 +1,14 @@
 import React from 'react';
+import { toEmbed, type VideoEmbed } from '@/content/videos';
+
 /**
  * The event's "About" text, laid out: the first paragraph is the lead, blank lines start new paragraphs, lines
  * starting with - • * · ✓ ✔ (or an emoji) become a tidy list, and a short line ending with ":" becomes a sub-heading.
  * A line starting with «# » (the «Big» button in the dashboard) is shown as big text, where it is; only those lines are big.
+ * A standalone link to YouTube, Instagram, or a video file becomes an embedded video player.
  */
 export type AboutItem = { text: string; icon?: string };
-export type AboutPart = { kind: 'p' | 'h' | 'big'; text: string } | { kind: 'ul'; items: AboutItem[] };
+export type AboutPart = { kind: 'p' | 'h' | 'big'; text: string } | { kind: 'ul'; items: AboutItem[] } | { kind: 'video'; embed: VideoEmbed };
 // A plain marker (- • * …, "1.") or a whole emoji, including joined ones like 🕵️‍♂️ (kept and shown as the bullet).
 const MARK = /^\s*(?:[-•*·▪●➤→]|\d+[.)-])\s*/u;
 const EMOJI = /^\s*((?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200D|\uFE0F|\u20E3|[\u2640\u2642])+)\s*/u;
@@ -40,6 +43,8 @@ export function aboutParts(text: string): AboutPart[] {
     const line = raw.trim();
     const last = out[out.length - 1];
     if (!line) { out.push({ kind: 'p', text: '' }); continue; }
+    const vid = toEmbed(line);
+    if (vid) { out.push({ kind: 'video', embed: vid }); continue; }
     if (/^#\s+/.test(line)) { out.push({ kind: 'big', text: line.replace(/^#\s+/, '') }); continue; }
     if (/^#{2,3}\s+/.test(line)) { out.push({ kind: 'h', text: line.replace(/^#{2,3}\s+/, '') }); continue; }
     if (BULLET.test(line) && !line.startsWith('**')) {
@@ -54,7 +59,7 @@ export function aboutParts(text: string): AboutPart[] {
     else if (last?.kind === 'p') last.text = line;
     else out.push({ kind: 'p', text: line });
   }
-  return out.filter((x) => (x.kind === 'ul' ? x.items.length : x.text));
+  return out.filter((x) => (x.kind === 'ul' ? x.items.length : x.kind === 'video' ? true : x.text));
 }
 
 /**
@@ -85,6 +90,15 @@ export function EventAbout({ text, includes, note, isAr }: { text: string; inclu
       {rest.length > 0 && (
         <div className="evd-about-body">
           {rest.map((x, i) => {
+            if (x.kind === 'video') return (
+              <div key={i} className="my-5 aspect-video w-full max-w-2xl overflow-hidden rounded-2xl bg-black shadow-sm">
+                {x.embed.kind === 'iframe' ? (
+                  <iframe src={x.embed.src} className="h-full w-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+                ) : (
+                  <video src={x.embed.src} controls playsInline preload="metadata" className="h-full w-full object-contain" />
+                )}
+              </div>
+            );
             if (x.kind === 'h') return <h3 key={i}>{x.text}</h3>;
             if (x.kind === 'big') return <p key={i} className="evd-about-tag evd-about-big">{rich(x.text)}</p>;
             if (x.kind === 'ul') return (

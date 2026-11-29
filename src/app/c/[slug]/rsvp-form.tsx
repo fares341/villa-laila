@@ -15,10 +15,33 @@ const ERR: Record<string, [string, string]> = {
 
 type Q = { id: string; label: { ar?: string; en?: string }; type: 'text' | 'choice' | 'multi'; options: { ar?: string; en?: string }[]; required: boolean };
 
-/** "I'm coming": name, phone, how many people; then a thank-you with add-to-calendar and share. */
-export function RsvpForm({ slug, ar, askEmail, maxPeople, title, partner, calendarUrl, questions = [], priceMode = 'free', priceCents = null }: {
-  slug: string; ar: boolean; askEmail: boolean; maxPeople: number; title: string; partner: string; calendarUrl: string | null;
-  questions?: Q[]; priceMode?: 'free' | 'pwyw' | 'fixed'; priceCents?: number | null;
+/** "I'm coming": name, phone, how many people; payment choice & receipt upload; then a thank-you with add-to-calendar and share. */
+export function RsvpForm({
+  slug,
+  ar,
+  askEmail,
+  maxPeople,
+  title,
+  partner,
+  calendarUrl,
+  questions = [],
+  priceMode = 'free',
+  priceCents = null,
+  payMethods = ['cash'],
+  partnerInstapay = {},
+}: {
+  slug: string;
+  ar: boolean;
+  askEmail: boolean;
+  maxPeople: number;
+  title: string;
+  partner: string;
+  calendarUrl: string | null;
+  questions?: Q[];
+  priceMode?: 'free' | 'pwyw' | 'fixed';
+  priceCents?: number | null;
+  payMethods?: string[];
+  partnerInstapay?: { address?: string; name?: string; phone?: string; link?: string };
 }) {
   const L = (en: string, a: string) => (ar ? a : en);
   const tx = (x: { ar?: string; en?: string }) => (ar ? x.ar || x.en : x.en || x.ar) || '';
@@ -27,6 +50,21 @@ export function RsvpForm({ slug, ar, askEmail, maxPeople, title, partner, calend
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<null | { name: string; people: number; updated: boolean }>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const availablePay = Array.isArray(payMethods) && payMethods.length > 0 ? payMethods : ['cash'];
+  const hasCash = availablePay.includes('cash');
+  const hasInstapay = availablePay.includes('instapay');
+  const defaultPay = hasCash ? 'cash' : (availablePay[0] || 'cash');
+  const [payMethod, setPayMethod] = useState<string>(defaultPay);
+
+  const copy = (val: string, key: string) => {
+    try {
+      navigator.clipboard?.writeText(val);
+      setCopied(key);
+      setTimeout(() => setCopied(null), 2000);
+    } catch { /* ignore */ }
+  };
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -34,18 +72,41 @@ export function RsvpForm({ slug, ar, askEmail, maxPeople, title, partner, calend
     const f = new FormData(e.currentTarget);
     setBusy(true); setErr(null);
     try {
-      // Answers to the extra questions ("a_<id>"; several values for checkboxes).
       const answers: Record<string, string | string[]> = {};
-      for (const qn of questions) { const all = f.getAll('a_' + qn.id).map(String).filter(Boolean); answers[qn.id] = qn.type === 'multi' ? all : all[0] ?? ''; }
+      for (const qn of questions) {
+        const all = f.getAll('a_' + qn.id).map(String).filter(Boolean);
+        answers[qn.id] = qn.type === 'multi' ? all : all[0] ?? '';
+      }
       const missing = questions.find((qn) => qn.required && (Array.isArray(answers[qn.id]) ? !answers[qn.id].length : !answers[qn.id]));
-      if (missing) { setErr(L(`Please answer: ${tx(missing.label)}`, `جاوب على: ${tx(missing.label)}`)); setBusy(false); return; }
-      const base = Object.fromEntries([...f.entries()].filter(([k]) => !k.startsWith('a_')));
-      const r = await fetch('/api/collab/rsvp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...base, slug, people, answers }) });
+      if (missing) {
+        setErr(L(`Please answer: ${tx(missing.label)}`, `جاوب على: ${tx(missing.label)}`));
+        setBusy(false);
+        return;
+      }
+
+      f.set('slug', slug);
+      f.set('people', String(people));
+      f.set('payMethod', payMethod);
+      f.set('answers', JSON.stringify(answers));
+
+      const r = await fetch('/api/collab/rsvp', {
+        method: 'POST',
+        body: f,
+      });
       const d = await r.json().catch(() => null);
-      if (d?.ok) { setDone({ name: String(f.get('fullName') || '').split(' ')[0], people, updated: !!d.updated }); document.getElementById('join')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-      else if (String(d?.error ?? '').startsWith('invalid_input:q:')) { const qn = questions.find((x) => x.id === String(d.error).slice(16)); setErr(L(`Please answer: ${qn ? tx(qn.label) : ''}`, `جاوب على: ${qn ? tx(qn.label) : ''}`)); }
-      else { const m = ERR[d?.error] ?? ERR[String(d?.error ?? '').split(':')[0]]; setErr(m ? (ar ? m[1] : m[0]) : L('Something went wrong. Try again or message us on WhatsApp.', 'حصلت مشكلة. جرب تاني أو كلمنا على واتساب.')); }
-    } catch { setErr(L('No connection. Try again.', 'مفيش اتصال. جرب تاني.')); }
+      if (d?.ok) {
+        setDone({ name: String(f.get('fullName') || '').split(' ')[0], people, updated: !!d.updated });
+        document.getElementById('join')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (String(d?.error ?? '').startsWith('invalid_input:q:')) {
+        const qn = questions.find((x) => x.id === String(d.error).slice(16));
+        setErr(L(`Please answer: ${qn ? tx(qn.label) : ''}`, `جاوب على: ${qn ? tx(qn.label) : ''}`));
+      } else {
+        const m = ERR[d?.error] ?? ERR[String(d?.error ?? '').split(':')[0]];
+        setErr(m ? (ar ? m[1] : m[0]) : L('Something went wrong. Try again or message us on WhatsApp.', 'حصلت مشكلة. جرب تاني أو كلمنا على واتساب.'));
+      }
+    } catch {
+      setErr(L('No connection. Try again.', 'مفيش اتصال. جرب تاني.'));
+    }
     setBusy(false);
   };
 
@@ -64,12 +125,21 @@ export function RsvpForm({ slug, ar, askEmail, maxPeople, title, partner, calend
     );
   }
 
+  const isFree = priceMode === 'free';
+  const totalCents = priceMode === 'fixed' && priceCents ? priceCents * people : null;
+
   return (
     <form className="evb" onSubmit={submit}>
-      <p className="evb-fine cbx-sub">{priceMode === 'fixed' && priceCents
-        ? L(`Ticket ${money(priceCents)} · paid at the villa, nothing to pay now.`, `التذكرة ${money(priceCents)} · الدفع في الفيلا، مفيش دفع دلوقتي.`)
-        : priceMode === 'pwyw' ? L('Pay what you want · you pay at the villa, nothing now.', 'ادفع اللي تحبه · الدفع في الفيلا، مفيش دفع دلوقتي.')
-        : L('Free ticket · takes 20 seconds, no payment now.', 'تذكرة مجانية · هتاخد ٢٠ ثانية ومفيش دفع دلوقتي.')}</p>
+      <p className="evb-fine cbx-sub">
+        {isFree
+          ? L('Free ticket · takes 20 seconds, no payment now.', 'تذكرة مجانية · هتاخد ٢٠ ثانية ومفيش دفع دلوقتي.')
+          : priceMode === 'fixed' && priceCents
+            ? (hasInstapay && !hasCash
+                ? L(`Ticket ${money(priceCents)} · transfer via InstaPay to partner.`, `التذكرة ${money(priceCents)} · الدفع عبر إنستاباي مباشرة للشريك.`)
+                : L(`Ticket ${money(priceCents)} · choose your payment method below.`, `التذكرة ${money(priceCents)} · اختار طريقة الدفع بالأسفل.`))
+            : L('Pay what you want · choose your payment method below.', 'ادفع اللي تحبه · اختار طريقة الدفع بالأسفل.')}
+      </p>
+
       <input name="website" tabIndex={-1} autoComplete="off" aria-hidden className="cbx-hp" />
       <div className="evb-field"><label htmlFor="cb-name">{L('Full name', 'الاسم')}</label><input id="cb-name" name="fullName" required minLength={2} maxLength={80} autoComplete="name" /></div>
       <div className="evb-field"><label htmlFor="cb-phone">{L('Mobile / WhatsApp', 'رقم الموبايل / واتساب')}</label><input id="cb-phone" name="phone" type="tel" required minLength={7} maxLength={30} autoComplete="tel" dir="ltr" placeholder="+20 1xx xxx xxxx" /></div>
@@ -87,7 +157,88 @@ export function RsvpForm({ slug, ar, askEmail, maxPeople, title, partner, calend
           <input id="cb-offer" name="offer" type="number" inputMode="decimal" min={0} step="any" required dir="ltr" placeholder={priceCents ? String(priceCents / 100) : '0'} />
           {priceCents ? <small className="evb-fine">{L(`Suggested: ${money(priceCents)}`, `المقترح: ${money(priceCents)}`)}</small> : null}</div>
       )}
-      {priceMode === 'fixed' && priceCents ? <p className="cbx-total">{L('To pay at the villa', 'المطلوب في الفيلا')}: <b dir="ltr">{money(priceCents * people)}</b></p> : null}
+
+      {totalCents !== null ? (
+        <p className="cbx-total">{L('Total amount', 'المبلغ الإجمالي')}: <b dir="ltr">{money(totalCents)}</b></p>
+      ) : null}
+
+      {!isFree && (
+        <fieldset className="cbx-q border-t border-slate-200 dark:border-slate-800 pt-3 mt-3">
+          <legend className="font-semibold text-sm mb-2">{L('Payment method', 'طريقة الدفع')}</legend>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {hasCash && (
+              <label className={`cbx-opt flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition ${payMethod === 'cash' ? 'border-primary-600 bg-primary-50/50 dark:bg-primary-950/20' : 'border-slate-200 dark:border-slate-700'}`}>
+                <input type="radio" name="_pay_choice" value="cash" checked={payMethod === 'cash'} onChange={() => setPayMethod('cash')} />
+                <span className="text-xs font-medium">💵 {L('Cash at the venue', 'كاش في المكان')}</span>
+              </label>
+            )}
+            {hasInstapay && (
+              <label className={`cbx-opt flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition ${payMethod === 'instapay' ? 'border-primary-600 bg-primary-50/50 dark:bg-primary-950/20' : 'border-slate-200 dark:border-slate-700'}`}>
+                <input type="radio" name="_pay_choice" value="instapay" checked={payMethod === 'instapay'} onChange={() => setPayMethod('instapay')} />
+                <span className="text-xs font-medium">📱 {L(`InstaPay (to ${partner})`, `إنستاباي (مباشرة لـ ${partner})`)}</span>
+              </label>
+            )}
+          </div>
+
+          {payMethod === 'instapay' && (
+            <div className="mt-3 p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-2.5 text-start">
+              <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                {L(`Transfer directly to ${partner}:`, `بيانات التحويل لـ ${partner}:`)}
+              </p>
+
+              {partnerInstapay.name && (
+                <div className="text-xs flex items-center justify-between">
+                  <span className="text-slate-500">{L('Account name:', 'اسم الحساب:')}</span>
+                  <b className="text-slate-800 dark:text-slate-200">{partnerInstapay.name}</b>
+                </div>
+              )}
+
+              {partnerInstapay.address && (
+                <div className="flex items-center justify-between text-xs bg-white dark:bg-slate-900 p-2 rounded-lg border border-slate-200 dark:border-slate-700">
+                  <div className="overflow-hidden mr-2">
+                    <span className="text-slate-500 block text-[11px]">{L('InstaPay username / IPA:', 'عنوان إنستاباي:')}</span>
+                    <b className="font-mono text-emerald-600 dark:text-emerald-400 select-all text-xs" dir="ltr">{partnerInstapay.address}</b>
+                  </div>
+                  <button type="button" onClick={() => copy(partnerInstapay.address!, 'ipa')} className="px-2 py-1 text-xs rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition shrink-0">
+                    {copied === 'ipa' ? (ar ? 'تم النسخ ✓' : 'Copied ✓') : (ar ? 'نسخ' : 'Copy')}
+                  </button>
+                </div>
+              )}
+
+              {partnerInstapay.phone && (
+                <div className="flex items-center justify-between text-xs bg-white dark:bg-slate-900 p-2 rounded-lg border border-slate-200 dark:border-slate-700">
+                  <div className="overflow-hidden mr-2">
+                    <span className="text-slate-500 block text-[11px]">{L('Mobile number:', 'رقم الموبايل:')}</span>
+                    <b className="font-mono select-all text-xs" dir="ltr">{partnerInstapay.phone}</b>
+                  </div>
+                  <button type="button" onClick={() => copy(partnerInstapay.phone!, 'phone')} className="px-2 py-1 text-xs rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition shrink-0">
+                    {copied === 'phone' ? (ar ? 'تم النسخ ✓' : 'Copied ✓') : (ar ? 'نسخ' : 'Copy')}
+                  </button>
+                </div>
+              )}
+
+              {partnerInstapay.link && (
+                <div className="pt-0.5">
+                  <a href={partnerInstapay.link} target="_blank" rel="noopener noreferrer" className="text-xs text-emerald-600 dark:text-emerald-400 underline inline-flex items-center gap-1">
+                    <span>{L('Open InstaPay transfer link ↗', 'فتح رابط التحويل بإنستاباي ↗')}</span>
+                  </a>
+                </div>
+              )}
+
+              <div className="evb-field pt-2 border-t border-emerald-500/20">
+                <label htmlFor="cb-proof" className="text-xs font-semibold block mb-1 text-slate-800 dark:text-slate-200">
+                  {L('Transfer receipt screenshot *', 'صورة إيصال التحويل *')}
+                </label>
+                <input id="cb-proof" name="proof" type="file" accept="image/*" required className="text-xs w-full block file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
+                <small className="text-[11px] text-slate-500 block mt-1">
+                  {L('Please attach the screenshot to confirm your ticket immediately.', 'يرجى إرفاق لقطة شاشة للإيصال لتأكيد التذكرة فوراً.')}
+                </small>
+              </div>
+            </div>
+          )}
+        </fieldset>
+      )}
+
       {questions.map((qn) => (
         qn.type === 'text' ? (
           <div className="evb-field" key={qn.id}><label htmlFor={'cb-' + qn.id}>{tx(qn.label)}{!qn.required && L(' (optional)', ' (اختياري)')}</label>

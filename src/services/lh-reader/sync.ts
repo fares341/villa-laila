@@ -17,9 +17,10 @@ export const writeMode = () => process.env.LH_SYNC_WRITE === '1';
 
 async function notifyOwner(text: string) {
   try {
-    const { getAdminBotConfig, adminApi } = await import('../admin-bot');
-    const { token, chat_ids } = await getAdminBotConfig();
+    const { getAdminBotConfig, getOwnerRoomChatIds, adminApi } = await import('../admin-bot');
+    const { token } = await getAdminBotConfig();
     if (!token) return;
+    const chat_ids = await getOwnerRoomChatIds();
     for (const id of chat_ids) await adminApi.send(id, text).catch(() => {});
   } catch { /* bot not available */ }
 }

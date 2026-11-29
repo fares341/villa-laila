@@ -1,3 +1,6 @@
+import { EventFormEnhancer } from './form-enhancer';
+import { ConfirmButton } from '@/components/ConfirmButton';
+import { deleteEventAction } from '../../actions';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
@@ -38,42 +41,59 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
         {!isNew && e.active && <a href={`/en/events/${e.slug}`} target="_blank" rel="noopener" className={BtnGhost}><Icon name="external-link" size={16} /> View on website</a>}
       </PageHeader>
       <Flash sp={sp} />
+      <EventFormEnhancer eventId={id} isNew={isNew} />
       {why && <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950"><b>Not on the website right now:</b> {why}.</p>}
       <form action={eventSave} className="grid gap-5 xl:grid-cols-3">
         {!isNew && <input type="hidden" name="id" value={e.id} />}
         <div className="space-y-5 xl:col-span-2">
-          <Card title="Details">
+          <Card title="Details · تفاصيل الفعالية">
             <div className="grid gap-3 sm:grid-cols-2">
-              <div><Lbl htmlFor="e-k">Type</Lbl>
+              <div><Lbl htmlFor="e-k">Type · النوع</Lbl>
                 <select id="e-k" name="kind" defaultValue={e.kind} className={Input}><option value="event">Event (party, night, workshop)</option><option value="day_use">Day-use (pool day, day pass)</option></select></div>
-              <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="active" defaultChecked={e.active} /> Published on the website</label>
-              <div><Lbl htmlFor="e-te">Title (English)</Lbl><input id="e-te" name="titleEn" required defaultValue={e.title?.en ?? ''} className={Input} /></div>
-              <div><Lbl htmlFor="e-ta">Title (Arabic)</Lbl><input id="e-ta" name="titleAr" dir="rtl" defaultValue={e.title?.ar ?? ''} className={Input} /></div>
-              <div><Lbl htmlFor="e-se">Short summary (English)</Lbl><input id="e-se" name="summaryEn" defaultValue={e.summary?.en ?? ''} className={Input} /></div>
-              <div><Lbl htmlFor="e-sa">Short summary (Arabic)</Lbl><input id="e-sa" name="summaryAr" dir="rtl" defaultValue={e.summary?.ar ?? ''} className={Input} /></div>
-              <div className="sm:col-span-2"><Lbl htmlFor="e-de">Description (English)</Lbl><RichTextarea id="e-de" name="descriptionEn" defaultValue={e.description?.en ?? ''} placeholder="What the event is, what happens, what to bring…" /></div>
-              <div className="sm:col-span-2"><Lbl htmlFor="e-da">Description (Arabic)</Lbl><RichTextarea id="e-da" name="descriptionAr" dir="rtl" defaultValue={e.description?.ar ?? ''} placeholder="الإيفنت عن إيه، هيحصل فيه إيه، تجيب معاك إيه…" /></div>
-              <div className="sm:col-span-2"><Lbl htmlFor="e-in">What’s included (one per line)</Lbl><textarea id="e-in" name="includes" rows={3} defaultValue={(e.includes ?? []).map((x: any) => x.en).join('\n')} className={Input} /></div>
+              <div><Lbl htmlFor="e-act">Website visibility · حالة الظهور على الموقع</Lbl>
+                <select id="e-act" name="activeSelect" defaultValue={e.active ? '1' : '0'} className={Input}>
+                  <option value="1">🟢 Published on website (ظاهر للنزلاء على الموقع)</option>
+                  <option value="0">🟡 Hidden from website (مخفي كمسودة لا يظهر على الموقع)</option>
+                </select></div>
+              <div><Lbl htmlFor="e-te">Title (English) · اسم الفعالية بالإنجليزي <span className="text-red-600">*</span></Lbl><input id="e-te" name="titleEn" required defaultValue={e.title?.en ?? ''} className={Input} /></div>
+              <div><Lbl htmlFor="e-ta">Title (Arabic) · اسم الفعالية بالعربي</Lbl><input id="e-ta" name="titleAr" dir="rtl" defaultValue={e.title?.ar ?? ''} className={Input} /></div>
+              <div><Lbl htmlFor="e-se">Short summary (English) · نبذة قصيرة بالإنجليزي</Lbl><input id="e-se" name="summaryEn" defaultValue={e.summary?.en ?? ''} className={Input} /></div>
+              <div><Lbl htmlFor="e-sa">Short summary (Arabic) · نبذة قصيرة بالعربي</Lbl><input id="e-sa" name="summaryAr" dir="rtl" defaultValue={e.summary?.ar ?? ''} className={Input} /></div>
+              <div className="sm:col-span-2"><Lbl htmlFor="e-de">Description (English) · تفاصيل الفعالية بالإنجليزي</Lbl><RichTextarea id="e-de" name="descriptionEn" defaultValue={e.description?.en ?? ''} placeholder="What the event is, what happens, what to bring…" /></div>
+              <div className="sm:col-span-2"><Lbl htmlFor="e-da">Description (Arabic) · تفاصيل الفعالية بالعربي</Lbl><RichTextarea id="e-da" name="descriptionAr" dir="rtl" defaultValue={e.description?.ar ?? ''} placeholder="الإيفنت عن إيه، هيحصل فيه إيه، تجيب معاك إيه…" /></div>
+              <div className="sm:col-span-2"><Lbl htmlFor="e-in">What’s included (one per line) · ما يتضمنه الحجز</Lbl><textarea id="e-in" name="includes" rows={3} defaultValue={(e.includes ?? []).map((x: any) => x.en).join('\n')} className={Input} /></div>
             </div>
           </Card>
 
-          <Card title="Event page look, videos & meal photos" className="scroll-mt-6" id="media">
-            <EventMediaManager eventId={isNew ? null : e.id} items={media.map((m) => ({ id: m.id, kind: m.kind, src: m.src, external: m.external, orientation: m.orientation, size: m.size, mime: m.mime }))} />
-          </Card>
-          <Card title="Date & time">
+          <Card title="Date & time · الموعد والتاريخ" className="border-2 border-cocoa-200">
             <div className="grid gap-3 sm:grid-cols-3">
-              <div><Lbl htmlFor="e-r">Repeats</Lbl>
-                <select id="e-r" name="recurrence" defaultValue={e.recurrence} className={Input}><option value="once">One date</option><option value="weekly">Weekly</option><option value="daily">Every day</option></select></div>
-              <div><Lbl htmlFor="e-od">Date (one-off)</Lbl><input id="e-od" name="onceDate" type="date" defaultValue={e.once_date ?? ''} className={Input} /></div>
-              <div><Lbl htmlFor="e-end">Repeat until (optional)</Lbl><input id="e-end" name="endsOn" type="date" defaultValue={e.ends_on ?? ''} className={Input} /></div>
-              <div><Lbl htmlFor="e-st">Starts</Lbl><input id="e-st" name="startTime" type="time" required defaultValue={e.start_time} className={Input} /></div>
-              <div><Lbl htmlFor="e-et">Ends</Lbl><input id="e-et" name="endTime" type="time" required defaultValue={e.end_time} className={Input} /></div>
+              <div><Lbl htmlFor="e-r">Repeats · نظام التكرار</Lbl>
+                <select id="e-r" name="recurrence" defaultValue={e.recurrence} className={Input}>
+                  <option value="once">One date (تاريخ محدد لمرة واحدة)</option>
+                  <option value="weekly">Weekly (يتكرر أسبوعياً في أيام محددة)</option>
+                  <option value="daily">Every day (يتكرر يومياً)</option>
+                </select></div>
+              <div id="date-once-container" className="sm:col-span-2 rounded-xl bg-amber-50/70 p-3 border border-amber-200">
+                <Lbl htmlFor="e-od">
+                  Event date · تاريخ الفعالية <span className="text-red-600 font-extrabold text-base">*</span>
+                </Lbl>
+                <input id="e-od" name="onceDate" type="date" defaultValue={e.once_date ?? ''} className={Input + ' font-semibold bg-white'} />
+                <p className="mt-1 text-xs text-amber-800">مطلوب: حدد اليوم الذي ستقام فيه هذه الفعالية</p>
+              </div>
+              <div><Lbl htmlFor="e-st">Starts · وقت البداية <span className="text-red-600">*</span></Lbl><input id="e-st" name="startTime" type="time" required defaultValue={e.start_time} className={Input} /></div>
+              <div><Lbl htmlFor="e-et">Ends · وقت الانتهاء <span className="text-red-600">*</span></Lbl><input id="e-et" name="endTime" type="time" required defaultValue={e.end_time} className={Input} /></div>
+              <div><Lbl htmlFor="e-end">Repeat until (optional) · يستمر حتى تاريخ</Lbl><input id="e-end" name="endsOn" type="date" defaultValue={e.ends_on ?? ''} className={Input} /></div>
             </div>
-            <fieldset className="mt-3"><legend className="mb-1 text-sm font-medium text-slate-700">Weekdays (weekly)</legend>
+            <fieldset id="date-weekdays-container" className="mt-3 rounded-xl bg-slate-50 p-3 border border-slate-200">
+              <legend className="mb-1 text-sm font-semibold text-slate-800">Weekdays (weekly) · اختر أيام الأسبوع <span className="text-red-600">*</span></legend>
               <div className="flex flex-wrap gap-2">{WD.map((d, i) => (
-                <label key={d} className="flex items-center gap-1.5 rounded-lg border border-cocoa-200 px-3 py-1.5 text-sm has-[:checked]:border-cocoa-800 has-[:checked]:bg-cocoa-800 has-[:checked]:text-white">
+                <label key={d} className="flex items-center gap-1.5 rounded-lg border border-cocoa-200 px-3 py-1.5 text-sm has-[:checked]:border-cocoa-800 has-[:checked]:bg-cocoa-800 has-[:checked]:text-white cursor-pointer">
                   <input type="checkbox" name="weekdays" value={i} defaultChecked={(e.weekdays ?? []).includes(i)} className="sr-only" />{d}</label>))}</div>
             </fieldset>
+          </Card>
+
+          <Card title="Event page look, videos & meal photos · مظهر الصفحة وصور الوجبات والفيديوهات" className="scroll-mt-6" id="media">
+            <EventMediaManager eventId={isNew ? null : e.id} items={media.map((m) => ({ id: m.id, kind: m.kind, src: m.src, external: m.external, orientation: m.orientation, size: m.size, mime: m.mime }))} />
           </Card>
         </div>
 
@@ -158,6 +178,30 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
         </div>
       </form>
 
+      {!isNew && (
+        <div className="mt-8 rounded-2xl border border-red-200 bg-red-50/60 p-5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h3 className="text-base font-semibold text-red-950 flex items-center gap-2">
+                <Icon name="trash" size={18} className="text-red-700" />
+                Delete event · حذف الإيفنت نهائياً
+              </h3>
+              <p className="mt-1 text-sm text-red-800">
+                Permanently delete this event from the website and dashboard. (If it has guest bookings, hide it instead).
+              </p>
+            </div>
+            <form action={deleteEventAction}>
+              <input type="hidden" name="id" value={e.id} />
+              <ConfirmButton
+                message={`Are you sure you want to permanently delete «${tr(e.title, 'en')}»? This cannot be undone.`}
+                className="inline-flex items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-red-800"
+              >
+                <Icon name="trash" size={16} /> Delete event / حذف الإيفنت
+              </ConfirmButton>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 }

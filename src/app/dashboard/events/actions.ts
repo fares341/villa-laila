@@ -150,6 +150,7 @@ export async function menuSaveDayAction(f: FormData) {
       dishesAr: String(f.get('dishesAr') || ''), dishesEn: String(f.get('dishesEn') || ''),
       descAr: String(f.get('descAr') || ''), descEn: String(f.get('descEn') || ''),
       photo: await photoOf(f.get('photo')), imageUrl: String(f.get('imageUrl') || '') || null,
+      mealId: String(f.get('mealId') || '') || null,
     }, u.email, mealIn(f));
   } catch (e) { fail(e, menuBack(f)); }
   menuDone('Meal saved', f);
@@ -280,3 +281,42 @@ export async function reopenEventDayAction(f: FormData) {
   try { const { reopenEventDay } = await import('@/services/event-admin'); await reopenEventDay(S(f, 'eventId'), S(f, 'date'), u.email); } catch (e) { return fail(e, back); }
   done('The day is open for bookings again', back);
 }
+
+export async function toggleEventActiveAction(f: FormData) {
+  const u = await requireUser('events.manage');
+  const id = String(f.get('id') || '');
+  const back = safeBack(f.get('back') || `${P}?tab=events`);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) fail(new Error('Invalid event ID'), back);
+  const target = f.get('active') === '1' || f.get('active') === 'true';
+  try {
+    const { setEventActive } = await import('@/services/event-content');
+    await setEventActive(id, target, u.email);
+    revalidatePath(P);
+    revalidatePath('/dashboard/events');
+    revalidatePath('/en');
+    revalidatePath('/ar');
+    revalidatePath('/[lang]', 'layout');
+    revalidatePath('/[lang]/events', 'layout');
+  } catch (e) { fail(e, back); }
+  done(target ? 'Event is now published on the website' : 'Event is now hidden from the website (draft)', back);
+}
+
+export async function deleteEventAction(f: FormData) {
+  const u = await requireUser('events.manage');
+  const id = String(f.get('id') || '');
+  const back = safeBack(f.get('back') || `${P}?tab=events`);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) fail(new Error('Invalid event ID'), back);
+  let title = 'Event';
+  try {
+    const { deleteEvent } = await import('@/services/events');
+    title = await deleteEvent(id, u.email);
+    revalidatePath(P);
+    revalidatePath('/dashboard/events');
+    revalidatePath('/en');
+    revalidatePath('/ar');
+    revalidatePath('/[lang]', 'layout');
+    revalidatePath('/[lang]/events', 'layout');
+  } catch (e) { fail(e, back); }
+  done(`«${title}» was permanently deleted`, `${P}?tab=events`);
+}
+

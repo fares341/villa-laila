@@ -14,15 +14,19 @@ export type Loc = { ar?: string; en?: string };
 export type CollabQuestion = { id: string; label: Loc; type: 'text' | 'choice' | 'multi'; options: Loc[]; required: boolean };
 export type PriceMode = 'free' | 'pwyw' | 'fixed';
 export type CollabMeal = { title: Loc; points: Loc; img: string | null; from?: string | null };
+export type PartnerInstapay = { address?: string; name?: string; phone?: string; link?: string };
+
 export type Collab = {
   id: string; slug: string; active: boolean; partner_name: string; partner_logo: string | null; partner_link: string | null;
   title: Loc; description: Loc; event_date: string | null; start_time: string | null; end_time: string | null; place: Loc; price_note: Loc;
   capacity: number | null; accent: string; photos: string[]; meals: CollabMeal[]; ask_email: boolean; notify_emails: string[]; questions: CollabQuestion[]; price_mode: PriceMode; price_cents: number | null;
-  cancelled_at: string | null; cancel_message: string | null; cover: string | null; cover_video: string | null; inner_cover: string | null; map_url: string | null; whatsapp_group: string | null; signup_mode: 'here' | 'link'; signup_url: string | null; created_at: string; updated_at: string;
+  cancelled_at: string | null; cancel_message: string | null; cover: string | null; cover_video: string | null; inner_cover: string | null; map_url: string | null; whatsapp_group: string | null; signup_mode: 'here' | 'link'; signup_url: string | null;
+  pay_methods: string[]; partner_instapay: PartnerInstapay; regular_video: string | null;
+  created_at: string; updated_at: string;
 };
 
 const COLS = `id, slug, active, partner_name, partner_logo, partner_link, title, description, event_date::text event_date, start_time, end_time, place, price_note,
-  capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cancelled_at, cancel_message, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, created_at, updated_at`;
+  capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cancelled_at, cancel_message, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video, created_at, updated_at`;
 const clean = (s: unknown, max: number) => String(s ?? '').trim().slice(0, max);
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'collab';
 const MAX_IMG = 12 * 1024 * 1024;
@@ -62,9 +66,8 @@ export async function getCollabBySlug(slug: string): Promise<Collab | null> {
   return (await q<Collab>(`SELECT ${COLS} FROM collabs WHERE slug=$1`, [slug]).catch(() => []))[0] ?? null;
 }
 
-/** People who said they are coming (sum of each sign-up's people). */
 export async function peopleGoing(collabId: string): Promise<number> {
-  return (await q<any>(`SELECT COALESCE(sum(people),0)::int n FROM collab_rsvps WHERE collab_id=$1 AND status='going'`, [collabId]))[0]?.n ?? 0;
+  return Number((await q<any>(`SELECT COALESCE(sum(people),0)::int n FROM collab_rsvps WHERE collab_id=$1 AND status='going'`, [collabId]))[0]?.n ?? 0);
 }
 
 export type CollabInput = {
@@ -75,6 +78,8 @@ export type CollabInput = {
   priceMode?: string; price?: string; signupMode?: string; signupUrl?: string; waGroup?: string; mapUrl?: string;
   logo?: Upload | null; cover?: Upload | null; removeCover?: boolean; innerCover?: Upload | null; removeInnerCover?: boolean; coverVideo?: string; removeCoverVideo?: boolean; newPhotos?: Upload[]; keepPhotos?: string[];
   meals?: { titleAr: string; titleEn: string; pointsAr: string; pointsEn: string; img: string | null; photo?: Upload | null; remove?: boolean; pick?: string }[];
+  payMethods?: string[]; partnerInstapayAddress?: string; partnerInstapayName?: string; partnerInstapayPhone?: string; partnerInstapayLink?: string;
+  regularVideo?: string; removeRegularVideo?: boolean;
 };
 
 const points = (s: unknown) => String(s ?? '').split(/\r?\n/).map((x) => x.trim().replace(/^[-•*·]\s*/, '').slice(0, 160)).filter(Boolean).slice(0, 6).join('\n');
@@ -96,7 +101,6 @@ export async function saveCollab(v: CollabInput, actor: string): Promise<string>
   const meals: CollabMeal[] = [];
   for (const m of v.meals ?? []) {
     if (m.remove) continue;
-    // A meal from the villa's weekly menu ("dinner:6" = Saturday dinner): its name, points and photo come from there.
     const pk = /^(dinner|breakfast):([0-6])$/.exec(m.pick ?? '');
     if (pk) {
       const { weeklyMenu } = await import('./weekly-menu');
@@ -111,19 +115,32 @@ export async function saveCollab(v: CollabInput, actor: string): Promise<string>
     if (!t.ar && !t.en) continue;
     meals.push({ title: t, points: { ar: points(m.pointsAr), en: points(m.pointsEn) }, img: m.photo ? await savePhoto(m.photo) : m.img });
   }
+
+  const payMethods = (v.payMethods && v.payMethods.length ? v.payMethods : ['cash']).filter((m) => ['cash', 'instapay', 'paymob'].includes(m));
+  const partnerInstapay: PartnerInstapay = {
+    address: clean(v.partnerInstapayAddress, 100) || undefined,
+    name: clean(v.partnerInstapayName, 100) || undefined,
+    phone: clean(v.partnerInstapayPhone, 50) || undefined,
+    link: clean(v.partnerInstapayLink, 300) || undefined,
+  };
+  const regVid = v.removeRegularVideo ? null : clean(v.regularVideo, 600) || old?.regular_video || null;
+
   const row = [partner, logo, link, JSON.stringify(title), JSON.stringify({ ar: clean(v.descAr, 4000), en: clean(v.descEn, 4000) }), date, time(v.startTime), time(v.endTime),
     JSON.stringify({ ar: clean(v.placeAr, 120), en: clean(v.placeEn, 120) }), JSON.stringify({ ar: clean(v.priceAr, 120), en: clean(v.priceEn, 120) }),
-    v.capacity && v.capacity > 0 ? Math.min(5000, Math.trunc(v.capacity)) : null, accent, JSON.stringify(photos.slice(0, 20)), JSON.stringify(meals.slice(0, 8)), !!v.askEmail, v.active];
+    v.capacity && v.capacity > 0 ? Math.min(5000, Math.trunc(v.capacity)) : null, accent, JSON.stringify(photos.slice(0, 20)), JSON.stringify(meals.slice(0, 8)), !!v.askEmail, v.active,
+    payMethods, JSON.stringify(partnerInstapay), regVid];
+
   let id = v.id ?? null;
   if (id) {
     await q(`UPDATE collabs SET partner_name=$2, partner_logo=$3, partner_link=$4, title=$5, description=$6, event_date=$7, start_time=$8, end_time=$9, place=$10, price_note=$11,
-      capacity=$12, accent=$13, photos=$14, meals=$15, ask_email=$16, active=$17, updated_at=now() WHERE id=$1`, [id, ...row]);
+      capacity=$12, accent=$13, photos=$14, meals=$15, ask_email=$16, active=$17, pay_methods=$18, partner_instapay=$19, regular_video=$20, updated_at=now() WHERE id=$1`, [id, ...row]);
   } else {
     let slug = slugify(`${partner} ${title.en || ''}`.trim());
     if ((await q('SELECT 1 FROM collabs WHERE slug=$1', [slug])).length) slug = `${slug}-${Date.now().toString(36).slice(-4)}`;
     id = (await q<any>(`INSERT INTO collabs(slug, partner_name, partner_logo, partner_link, title, description, event_date, start_time, end_time, place, price_note,
-      capacity, accent, photos, meals, ask_email, active) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, [slug, ...row]))[0].id;
+      capacity, accent, photos, meals, ask_email, active, pay_methods, partner_instapay, regular_video) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`, [slug, ...row]))[0].id;
   }
+
   // Extra questions (up to 8) and the entry price.
   const questions: CollabQuestion[] = [];
   for (const x of v.questions ?? []) {
@@ -174,7 +191,11 @@ export async function deleteCollab(id: string, actor: string) {
 
 /* ───────── Sign-ups ───────── */
 
-export type RsvpInput = { slug: string; fullName: string; phone: string; email?: string | null; people: number; instagram?: string | null; note?: string | null; answers?: Record<string, unknown>; offer?: unknown };
+export type RsvpInput = {
+  slug: string; fullName: string; phone: string; email?: string | null; people: number;
+  instagram?: string | null; note?: string | null; answers?: Record<string, unknown>;
+  offer?: unknown; payMethod?: string | null; proofUrl?: string | null;
+};
 
 export async function addRsvp(v: RsvpInput) {
   const name = clean(v.fullName, 80);
@@ -213,10 +234,14 @@ export async function addRsvp(v: RsvpInput) {
       if (String(v.offer ?? '').trim() === '' || !(n >= 0) || n > 100000) throw new BookingError('INVALID_INPUT', 'offer');
       offer = Math.round(n * 100);
     }
-    const vals = [name, phone, v.email ? clean(v.email, 120) : null, people, v.instagram ? clean(v.instagram, 60).replace(/^@/, '') : null, v.note ? clean(v.note, 300) : null, JSON.stringify(answers), offer];
+    const payMethod = clean(v.payMethod, 30) || 'cash';
+    const proofUrl = clean(v.proofUrl, 600) || null;
+    const payStatus = payMethod === 'instapay' && proofUrl ? 'submitted' : 'pending';
+
+    const vals = [name, phone, v.email ? clean(v.email, 120) : null, people, v.instagram ? clean(v.instagram, 60).replace(/^@/, '') : null, v.note ? clean(v.note, 300) : null, JSON.stringify(answers), offer, payMethod, proofUrl, payStatus];
     const row = prev
-      ? (await c.query(`UPDATE collab_rsvps SET full_name=$2, phone=$3, email=$4, people=$5, instagram=$6, note=$7, answers=$8, offer_cents=$9 WHERE id=$1 RETURNING *`, [prev.id, ...vals])).rows[0]
-      : (await c.query(`INSERT INTO collab_rsvps(collab_id, full_name, phone, email, people, instagram, note, answers, offer_cents) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [ev.id, ...vals])).rows[0];
+      ? (await c.query(`UPDATE collab_rsvps SET full_name=$2, phone=$3, email=$4, people=$5, instagram=$6, note=$7, answers=$8, offer_cents=$9, pay_method=$10, proof_url=$11, pay_status=$12 WHERE id=$1 RETURNING *`, [prev.id, ...vals])).rows[0]
+      : (await c.query(`INSERT INTO collab_rsvps(collab_id, full_name, phone, email, people, instagram, note, answers, offer_cents, pay_method, proof_url, pay_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`, [ev.id, ...vals])).rows[0];
     return { rsvp: row, collab: ev, updated: !!prev };
   });
 }
@@ -241,8 +266,8 @@ export const ticketMoney = (r: any, c: Pick<Collab, 'price_mode' | 'price_cents'
 export const csvOf = (rows: any[], c?: Collab) => {
   const esc = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`;
   const qs = c?.questions ?? [];
-  const head = ['Name', 'Phone', 'Email', 'Tickets', ...(c && c.price_mode !== 'free' ? ['To pay'] : []), ...qs.map((qn) => qn.label.en || qn.label.ar || ''), 'Instagram', 'Note', 'Status', 'Checked in', 'Booked'];
-  return [head.map(esc).join(','), ...rows.map((r) => [r.full_name, r.phone, r.email, r.people, ...(c && c.price_mode !== 'free' ? [ticketMoney(r, c)] : []), ...qs.map((qn) => answerText(r, qn)), r.instagram, r.note, r.status, r.checked_in_at ?? '', new Date(r.created_at).toISOString()].map(esc).join(','))].join('\n');
+  const head = ['Name', 'Phone', 'Email', 'Tickets', ...(c && c.price_mode !== 'free' ? ['To pay'] : []), 'Payment', 'Proof', ...qs.map((qn) => qn.label.en || qn.label.ar || ''), 'Instagram', 'Note', 'Status', 'Checked in', 'Booked'];
+  return [head.map(esc).join(','), ...rows.map((r) => [r.full_name, r.phone, r.email, r.people, ...(c && c.price_mode !== 'free' ? [ticketMoney(r, c)] : []), r.pay_method || 'cash', r.proof_url || '', ...qs.map((qn) => answerText(r, qn)), r.instagram, r.note, r.status, r.checked_in_at ?? '', new Date(r.created_at).toISOString()].map(esc).join(','))].join('\n');
 };
 
 /** E-mails one sign-up to the addresses chosen for that collab (ours and the partner's). */
@@ -258,7 +283,9 @@ export async function emailCollabRsvp(r: any, c: Collab, updated: boolean, base 
     ['Name', r.full_name], ['Phone / WhatsApp', r.phone], ['People', String(r.people)],
     ...(r.email ? [['E-mail', r.email] as [string, string]] : []),
     ...(r.instagram ? [['Instagram', '@' + r.instagram] as [string, string]] : []),
-    ...(c.price_mode !== 'free' && ticketMoney(r, c) ? [['To pay at the villa', ticketMoney(r, c)] as [string, string]] : []),
+    ...(c.price_mode !== 'free' && ticketMoney(r, c) ? [['Total ticket price', ticketMoney(r, c)] as [string, string]] : []),
+    ['Payment method', r.pay_method === 'instapay' ? 'InstaPay' + (r.proof_url ? ' (receipt attached)' : '') : 'Cash at event / reception'],
+    ...(r.proof_url ? [['Receipt link', r.proof_url] as [string, string]] : []),
     ...(c.questions ?? []).filter((qn) => answerText(r, qn)).map((qn) => [qn.label.en || qn.label.ar || '', answerText(r, qn)] as [string, string]),
     ...(r.note ? [['Note', r.note] as [string, string]] : []),
   ];
@@ -286,9 +313,9 @@ export async function cloneCollab(id: string, date: string | null, actor: string
   let slug = base;
   if ((await q('SELECT 1 FROM collabs WHERE slug=$1', [slug])).length) slug = `${base}-${Date.now().toString(36).slice(-4)}`;
   const nid = (await q<any>(`INSERT INTO collabs(slug, active, partner_name, partner_logo, partner_link, title, description, event_date, start_time, end_time, place, price_note,
-      capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url)
+      capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video)
     SELECT $2, false, partner_name, partner_logo, partner_link, title, description, $3::date, start_time, end_time, place, price_note,
-      capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url FROM collabs WHERE id=$1 RETURNING id`, [id, slug, d]))[0].id;
+      capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video FROM collabs WHERE id=$1 RETURNING id`, [id, slug, d]))[0].id;
   await audit(actor, 'collab.clone', 'collab', nid, { from: id, date: d });
   return nid;
 }
@@ -317,14 +344,19 @@ export async function contactsFor(collabId: string): Promise<Contact[]> {
       FROM g ORDER BY last DESC, email`, [collabId]).catch(() => []);
 }
 
+export const listPastContacts = contactsFor;
+
 export async function listInvites(collabId: string) {
   return q<any>(`SELECT * FROM collab_invites WHERE collab_id=$1 ORDER BY created_at DESC`, [collabId]).catch(() => []);
 }
+
+export type InviteResult = { sent: number; failed: number; skipped: number };
 
 /** Signed token for the "no more invitations" link, so nobody can unsubscribe someone else. */
 export function optoutToken(email: string) {
   return createHmac('sha256', process.env.AUTH_SECRET || 'villa-layla').update('optout:' + email.toLowerCase()).digest('hex').slice(0, 24);
 }
+
 export async function optOut(email: string, token: string) {
   const e = email.toLowerCase().trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) || token !== optoutToken(e)) return false;
@@ -332,31 +364,26 @@ export async function optOut(email: string, token: string) {
   return true;
 }
 
-/**
- * Sends the invitation to each address on its own (nobody sees the others): the message written in the dashboard,
- * the event (photo, date, time, place) and a button to the page. Skips addresses that opted out.
- * Returns how many were sent / failed / skipped.
- */
-export async function sendInvites(collabId: string, emails: string[], v: { subject: string; message: string; lang: 'ar' | 'en' }, base: string, actor: string) {
-  const { sendMail, mailEnabled } = await import('@/lib/mailer');
-  if (!mailEnabled()) throw new BookingError('INVALID_INPUT', 'E-mail is not set up on the server yet (SMTP_* in .env)');
+export async function sendInvites(collabId: string, emails: string[], v: { subject?: string; message?: string; lang?: 'ar' | 'en' }, base: string, actor: string): Promise<InviteResult> {
   const c = await getCollab(collabId);
   if (!c) throw new BookingError('NOT_FOUND');
-  const list = [...new Set(emails.map((e) => e.toLowerCase().trim()).filter((e) => /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(e)))].slice(0, 500);
-  if (!list.length) throw new BookingError('INVALID_INPUT', 'Choose or write at least one e-mail');
-  const out = new Set((await q<any>(`SELECT email FROM email_optouts WHERE email = ANY($1)`, [list])).map((r) => r.email));
-  const names = new Map((await contactsFor(collabId)).map((x) => [x.email, x.name]));
+  const list = parseEmails(emails.join('\n'));
+  if (!list.length) throw new BookingError('INVALID_INPUT', 'Pick at least one e-mail to invite');
+  const opted = await q<any>(`SELECT lower(email) e FROM email_optouts WHERE lower(email) = ANY($1)`, [list]).catch(() => []);
+  const out = new Set(opted.map((x) => x.e));
+  const contacts = await listPastContacts(collabId);
+  const names = new Map(contacts.map((x) => [x.email.toLowerCase(), x.name]));
+  const { sendMail, mailEnabled } = await import('@/lib/mailer');
+  if (!mailEnabled()) throw new BookingError('INVALID_INPUT', 'SMTP is not set up on this server; invitations cannot be sent');
   const ar = v.lang === 'ar';
-  const t = (x: Loc) => (ar ? x.ar || x.en : x.en || x.ar) || '';
-  const title = t(c.title);
-  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
-  const page = `${base}/c/${c.slug}?lang=${v.lang}`;
+  const title = c.title.ar || c.title.en || 'الفعالية';
   const when = c.event_date ? new Intl.DateTimeFormat(ar ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(c.event_date + 'T12:00:00Z')) : '';
-  const hours = [c.start_time, c.end_time].filter(Boolean).join(' – ');
-  const facts = [when, hours, t(c.place)].filter(Boolean).join(' · ');
-  const p0 = c.cover ?? c.photos[0];
-  const photo = p0 ? (p0.startsWith('http') ? p0 : base + p0) : null;
-  const subject = (v.subject || '').trim().slice(0, 150) || (ar ? `دعوة: ${title} · فيلا ليلى & ${c.partner_name}` : `You're invited: ${title} · Villa Layla & ${c.partner_name}`);
+  const where = (ar ? c.place.ar || c.place.en : c.place.en || c.place.ar) || (ar ? 'فيلا ليلى، السيدة زينب' : 'Villa Layla, El Sayeda Zeinab');
+  const facts = [when, where].filter(Boolean).join(' · ');
+  const page = `${base}/c/${c.slug}`;
+  const photo = c.cover || c.inner_cover || c.photos[0] || null;
+  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
+  const subject = (v.subject || '').trim() || (ar ? `دعوة خاصة: ${title} · فيلا ليلى & ${c.partner_name}` : `You're invited: ${title} · Villa Layla & ${c.partner_name}`);
   let sent = 0, failed = 0, skipped = 0;
   for (const email of list) {
     if (out.has(email)) { skipped++; continue; }

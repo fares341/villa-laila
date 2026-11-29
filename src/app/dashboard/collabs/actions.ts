@@ -30,6 +30,7 @@ export async function collabSaveAction(f: FormData) {
     }
     const photos: Upload[] = [];
     for (const p of f.getAll('photos')) { const x = await fileOf(p); if (x) photos.push(x); }
+    const payMethods = f.getAll('payMethods').map(String).filter(Boolean);
     saved = await saveCollab({
       id, active: f.get('active') === 'on', partnerName: S(f, 'partnerName'), partnerLink: S(f, 'partnerLink'),
       titleAr: S(f, 'titleAr'), titleEn: S(f, 'titleEn'), descAr: S(f, 'descAr'), descEn: S(f, 'descEn'),
@@ -38,6 +39,8 @@ export async function collabSaveAction(f: FormData) {
       accent: S(f, 'accent'), askEmail: f.get('askEmail') === 'on', notifyEmails: S(f, 'notifyEmails'),
       logo: await fileOf(f.get('logo')), cover: await fileOf(f.get('cover')), removeCover: f.get('removeCover') === 'on', innerCover: await fileOf(f.get('innerCover')), removeInnerCover: f.get('removeInnerCover') === 'on', coverVideo: S(f, 'coverVideo'), removeCoverVideo: f.get('removeCoverVideo') === 'on', newPhotos: photos, keepPhotos: f.getAll('keepPhoto').map(String), meals,
       priceMode: S(f, 'priceMode'), price: S(f, 'price'), signupMode: S(f, 'signupMode'), signupUrl: S(f, 'signupUrl'), waGroup: S(f, 'waGroup'), mapUrl: S(f, 'mapUrl'),
+      payMethods, partnerInstapayAddress: S(f, 'partnerInstapayAddress'), partnerInstapayName: S(f, 'partnerInstapayName'), partnerInstapayPhone: S(f, 'partnerInstapayPhone'), partnerInstapayLink: S(f, 'partnerInstapayLink'),
+      regularVideo: S(f, 'regularVideo'), removeRegularVideo: f.get('removeRegularVideo') === 'on',
       questions: Array.from({ length: 8 }, (_, i) => i).filter((i) => f.get(`q${i}_present`) != null && f.get(`q${i}_remove`) !== 'on').map((i) => ({
         id: S(f, `q${i}_id`), labelAr: S(f, `q${i}_labelAr`), labelEn: S(f, `q${i}_labelEn`), type: S(f, `q${i}_type`),
         optionsAr: String(f.get(`q${i}_optionsAr`) ?? ''), optionsEn: String(f.get(`q${i}_optionsEn`) ?? ''), required: f.get(`q${i}_required`) === 'on',

@@ -6,6 +6,7 @@ import { getCollabBySlug, peopleGoing, type Loc } from '@/services/collabs';
 import { ClaudeHeader, ClaudeFooter, ClaudeFabs } from '@/components/claude-shell';
 import { EventAbout } from '@/app/[lang]/events/[slug]/event-about';
 import { HeroMedia } from '@/app/[lang]/events/[slug]/hero-media';
+import { toEmbed } from '@/content/videos';
 import { RsvpForm } from './rsvp-form';
 import { PhotoStrip } from './photo-strip';
 import { weeklyMenu } from '@/services/weekly-menu';
@@ -149,6 +150,19 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
 
             <EventAbout isAr={ar} text={t(c.description, ar)} includes={[]} note="" />
 
+            {c.regular_video && (() => {
+              const emb = toEmbed(c.regular_video);
+              return (
+                <div className="cb-video-block my-6 aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-md">
+                  {emb && emb.kind === 'iframe' ? (
+                    <iframe src={emb.src} className="h-full w-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+                  ) : (
+                    <video src={emb ? emb.src : c.regular_video} controls playsInline preload="metadata" className="h-full w-full object-contain" />
+                  )}
+                </div>
+              );
+            })()}
+
             {c.photos.length > 0 && (
               <>
                 <h2>{L('Photos', 'من أجواء الإيفنت')}</h2>
@@ -206,7 +220,7 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
                   <small dir="ltr">{(() => { try { return new URL(c.signup_url!).hostname.replace(/^www\./, ''); } catch { return ''; } })()}</small>
                 </div>
               ) : (
-                <RsvpForm slug={c.slug} ar={ar} askEmail={c.ask_email} questions={c.questions ?? []} priceMode={c.price_mode ?? 'free'} priceCents={c.price_cents ?? null} maxPeople={left == null ? 10 : Math.min(10, left)} title={title} partner={c.partner_name} calendarUrl={cal} />
+                <RsvpForm slug={c.slug} ar={ar} askEmail={c.ask_email} questions={c.questions ?? []} priceMode={c.price_mode ?? 'free'} priceCents={c.price_cents ?? null} maxPeople={left == null ? 10 : Math.min(10, left)} title={title} partner={c.partner_name} calendarUrl={cal} payMethods={c.pay_methods ?? ['cash']} partnerInstapay={c.partner_instapay ?? {}} />
               )}
             </aside>
             {groupLink && <WaGroup href={groupLink} lang={lang} kind={c.whatsapp_group ? 'event' : 'community'} />}

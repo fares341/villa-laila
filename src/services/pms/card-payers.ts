@@ -82,9 +82,10 @@ export async function sendDailyCardPayersReport(now = new Date()): Promise<boole
   // Mark sent immediately to guarantee single execution per day
   await setSetting('foreign_card_report_sent', yesterday);
 
-  const { getAdminBotConfig, adminApi } = await import('../admin-bot');
-  const { token, chat_ids } = await getAdminBotConfig();
+  const { getAdminBotConfig, getOwnerRoomChatIds, adminApi } = await import('../admin-bot');
+  const { token } = await getAdminBotConfig();
   if (!token) return false;
+  const chat_ids = await getOwnerRoomChatIds();
   const rep = await cardPayersXlsx(yesterday);
 
   // If there are no foreign card payments, do not send empty notification

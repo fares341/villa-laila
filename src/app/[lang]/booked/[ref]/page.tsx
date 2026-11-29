@@ -21,7 +21,7 @@ export default async function Booked({ params, searchParams }: { params: Promise
   if (!isSiteLang(lang)) notFound();
   const sp = await searchParams;
   // Deliberately exposes NO personal data: only the reference, dates, status, amount and hold deadline.
-  const r = (await q<any>('SELECT id,reference,status,check_in,check_out,hold_expires_at,needs_review,total_cents,currency FROM reservations WHERE reference=$1', [ref.toUpperCase()]))[0];
+  const r = (await q<any>('SELECT id,reference,channel_ref,status,check_in,check_out,hold_expires_at,needs_review,total_cents,currency FROM reservations WHERE reference=$1', [ref.toUpperCase()]))[0];
   if (!r) notFound();
   const d = dict(lang);
   const ar = lang === 'ar';
@@ -66,9 +66,13 @@ export default async function Booked({ params, searchParams }: { params: Promise
             <div className="bkd-ref">
               <small>{d.booked.reference}</small>
               <b dir="ltr">{r.reference}</b>
+              {r.channel_ref && <span className="num" dir="ltr"> · #{r.channel_ref}</span>}
               <span className="num" dir="ltr">{r.check_in} → {r.check_out}</span>
               <CopyButton text={r.reference} label={L('Copy reference', 'انسخ الرقم')} done={L('Copied', 'تم النسخ')} className="btn btn-line btn-sm" />
             </div>
+            {r.status === 'pending' && !canPaymob && !canInstapay && (
+              <script dangerouslySetInnerHTML={{ __html: `setTimeout(function(){ window.location.reload(); }, 6000);` }} />
+            )}
             <dl className="bkd-pay">
               <div><dt>{L('Total', 'الإجمالي')}</dt><dd dir="ltr">{money(Number(r.total_cents), r.currency, lang)}{view.cur !== String(r.currency).toUpperCase() && <small className="bk-egp">≈ {showPrice(Number(r.total_cents), r.currency, view, lang)}</small>}</dd></div>
               <div><dt>{L('Payment', 'الدفع')}</dt><dd>

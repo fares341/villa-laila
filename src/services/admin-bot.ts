@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { rateLimit } from '@/lib/ratelimit';
 import { q } from '@/lib/db';
 import { getSetting, setSetting } from './settings';
 import { BookingError } from './errors';
@@ -47,10 +49,28 @@ const markup = (kb?: Kb, replyKb?: ReplyKb) => {
 
 async function call<T = any>(token: string, method: string, body: Record<string, unknown> | FormData): Promise<T> {
   const isForm = body instanceof FormData;
-  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', headers: isForm ? undefined : { 'content-type': 'application/json' }, body: isForm ? body : JSON.stringify(body) });
-  const j: any = await res.json().catch(() => ({}));
-  if (!j.ok) throw new Error(`Telegram ${method}: ${j.description ?? res.status}`);
-  return j.result as T;
+  let lastErr: Error | null = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        method: 'POST',
+        headers: isForm ? undefined : { 'content-type': 'application/json' },
+        body: isForm ? body : JSON.stringify(body),
+      });
+      const j: any = await res.json().catch(() => ({}));
+      if (j.ok) return j.result as T;
+      if (res.status === 429 && attempt < 3) {
+        const waitSec = Math.min(15, Number(j?.parameters?.retry_after) || 3);
+        await new Promise((r) => setTimeout(r, waitSec * 1000));
+        continue;
+      }
+      throw new Error(`Telegram ${method}: ${j.description ?? res.status}`);
+    } catch (e: any) {
+      lastErr = e as Error;
+      if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 1000));
+    }
+  }
+  throw lastErr ?? new Error(`Telegram ${method} failed`);
 }
 
 export const adminApi = {
@@ -95,10 +115,27 @@ export const adminApi = {
   },
 };
 
+export const EVENTS_ONLY_CHAT_IDS = new Set(['1815637749']);
+export const EXTRA_ROOM_CHAT_IDS = ['808528101'];
+
+/** Chat IDs for room bookings and general hostel alerts (includes 5622031108 and 808528101, strictly excludes events-only IDs like 1815637749). */
+export async function getOwnerRoomChatIds(): Promise<string[]> {
+  const { chat_ids } = await getAdminBotConfig();
+  const base = chat_ids.filter((id) => !EVENTS_ONLY_CHAT_IDS.has(String(id).trim()));
+  return [...new Set([...base, ...EXTRA_ROOM_CHAT_IDS])];
+}
+
 async function toAll(text: string, kb?: Kb) {
   const { token, chat_ids } = await getAdminBotConfig();
   if (!token) return;
   for (const id of chat_ids) await adminApi.send(id, text, kb).catch((e) => console.error('[admin bot]', e.message));
+}
+
+async function toRoomsOnly(text: string, kb?: Kb) {
+  const { token } = await getAdminBotConfig();
+  if (!token) return;
+  const ids = await getOwnerRoomChatIds();
+  for (const id of ids) await adminApi.send(id, text, kb).catch((e) => console.error('[admin bot]', e.message));
 }
 
 /* ───────── Keyboards ───────── */
@@ -171,7 +208,7 @@ export async function notifyNewRoomBooking(reservationId: string) {
   const r = (await q<any>(`SELECT r.reference, r.check_in::text ci, r.check_out::text co, r.guests_count, r.total_cents, r.deposit_cents, r.currency, g.full_name, g.phone, g.nationality, t.name->>'ar' t_ar, t.name->>'en' t_en
     FROM reservations r JOIN guests g ON g.id=r.guest_id LEFT JOIN room_types t ON t.id=r.room_type_id WHERE r.id=$1`, [reservationId]))[0];
   if (!r) return;
-  await toAll([
+  await toRoomsOnly([
     `🛎 حجز غرفة جديد من الموقع · ${r.reference}`,
     `الاسم: ${r.full_name}${r.nationality ? ` (${r.nationality})` : ''}`,
     `الموبايل: ${r.phone || '—'}`,
@@ -192,13 +229,53 @@ export async function notifyNewRoomBooking(reservationId: string) {
 /** A website room booking was paid by Paymob: it now waits for reception to confirm it. */
 
 /** A website room booking was successfully booked or failed on Little Hotelier direct-book */
-export async function notifyDirectBookResult(reservationId: string, success: boolean, refOrError: string) {
+/** Alert staff/owner when a website room booking attempt fails or didn't complete */
+export async function notifyBookingFailure(details: {
+  fullName?: string;
+  email?: string;
+  phone?: string;
+  checkIn?: string;
+  checkOut?: string;
+  guests?: number;
+  roomTypeId?: string;
+  payMethod?: string;
+  error: string;
+  stack?: string;
+}) {
+  // Guard against bot spam flooding Telegram API and causing HTTP 429 rate-limits
+  const dedupeKey = `tg_fail:${(details.email || details.phone || 'anon').toLowerCase()}:${details.error.slice(0, 40)}`;
+  if (!rateLimit(dedupeKey, 2, 5 * 60_000)) return;
+
+  let roomLabel = '—';
+  if (details.roomTypeId) {
+    try {
+      const rt = (await q<any>(`SELECT name->>'ar' ar, name->>'en' en FROM room_types WHERE id=$1`, [details.roomTypeId]))[0];
+      if (rt) roomLabel = rt.ar || rt.en || details.roomTypeId;
+    } catch {}
+  }
+
+  await toRoomsOnly([
+    `⚠️ تنبيه عاجل: فشل حجز غرفة على الموقع (لم يكتمل الحجز)!`,
+    `• النزيل: ${details.fullName || '—'}`,
+    `• الموبايل: ${details.phone || '—'}`,
+    `• الإيميل: ${details.email || '—'}`,
+    `• الغرفة: ${roomLabel}`,
+    `• الفترة: من ${details.checkIn || '—'} لـ ${details.checkOut || '—'} (${details.guests ?? 1} فرد)`,
+    `• طريقة الدفع: ${details.payMethod || 'hostel'}`,
+    `• سبب الفشل / الخطأ: ${details.error}`,
+    ...(details.stack ? [`• تفاصيل تقنية: ${details.stack.slice(0, 200)}`] : []),
+    '',
+    `يرجى التواصل مع النزيل سريعاً ومساعدته في إتمام الحجز.`
+  ].join('\n'));
+}
+
+export async function notifyDirectBookResult(reservationId: string, success: boolean, refOrError: string, screenshotPath?: string | null) {
   const r = (await q<any>(`SELECT r.reference, r.check_in::text ci, r.check_out::text co, r.guests_count, g.full_name, t.name->>'ar' t_ar, t.name->>'en' t_en
     FROM reservations r JOIN guests g ON g.id=r.guest_id LEFT JOIN room_types t ON t.id=r.room_type_id WHERE r.id=$1`, [reservationId]))[0];
   if (!r) return;
   if (success) {
     const confirmationText = refOrError && !/email/i.test(refOrError) ? `#${refOrError}` : 'مؤكد في الحساب';
-    await toAll([
+    await toRoomsOnly([
       `✅ تم حجز وتأكيد الغرفة تلقائياً على Little Hotelier (Direct-Book)!`,
       `• كود الموقع: ${r.reference}`,
       `• رقم التأكيد في Little Hotelier: ${confirmationText}`,
@@ -208,13 +285,34 @@ export async function notifyDirectBookResult(reservationId: string, success: boo
       `🔒 السراير اتقفلت رسمياً في Little Hotelier وكل القنوات.`
     ].join('\n'));
   } else {
-    await toAll([
+    const isSoldOut = /sold out|unavailable/i.test(refOrError);
+    const msg = isSoldOut ? [
+      `⚠️ إلغاء تلقائي: الغرفة محجوزة بالفعل على Little Hotelier (سولد أوت)!`,
+      `• كود الموقع: ${r.reference}`,
+      `• النزيل: ${r.full_name} (${r.guests_count} فرد)`,
+      `• الغرفة: ${r.t_ar || r.t_en || '—'}`,
+      `• الفترة: من ${r.ci} لـ ${r.co}`,
+      `• السبب: الغرفة ممتلئة تماماً على ليتل هوتلير في هذه التواريخ.`,
+      `🛑 تم إلغاء حجز الموقع تلقائياً وتحديث الموقع لمنع أي حجز آخر.`
+    ].join('\n') : [
       `⚠️ تنبيه: تعذر الحجز التلقائي على Little Hotelier!`,
       `• كود الموقع: ${r.reference}`,
-      `• النزيل: ${r.full_name}`,
+      `• النزيل: ${r.full_name} (${r.guests_count} فرد)`,
+      `• الغرفة: ${r.t_ar || r.t_en || '—'}`,
+      `• الفترة: من ${r.ci} لـ ${r.co}`,
       `• السبب: ${refOrError}`,
       `يرجى مراجعة الحجز أو حجزه يدوياً في الشانل مانجر.`
-    ].join('\n'));
+    ].join('\n');
+    await toRoomsOnly(msg);
+    if (screenshotPath && fs.existsSync(screenshotPath)) {
+      try {
+        const bytes = fs.readFileSync(screenshotPath);
+        const ids = await getOwnerRoomChatIds();
+        for (const id of ids) {
+          await adminApi.file(id, 'photo', bytes, 'image/png', `📸 لقطة شاشة الخطأ · ${r.reference}`).catch(() => {});
+        }
+      } catch {}
+    }
   }
 }
 
@@ -222,13 +320,13 @@ export async function notifyRoomPaid(reservationId: string, amountCents: number)
   const r = (await q<any>(`SELECT r.reference, r.currency FROM reservations r WHERE r.id=$1`, [reservationId]))[0];
   if (!r) return;
   await notifyNewRoomBooking(reservationId);
-  await toAll(`💳 اتدفع أونلاين بـ Paymob: ${(amountCents / 100).toLocaleString('en-US')} ${r.currency} · ${r.reference}\nالحجز مستني تأكيد الاستقبال من الداش بورد.`);
+  await toRoomsOnly(`💳 اتدفع أونلاين بـ Paymob: ${(amountCents / 100).toLocaleString('en-US')} ${r.currency} · ${r.reference}\nالحجز مستني تأكيد الاستقبال من الداش بورد.`);
 }
 
 /** A WhatsApp to a taxi driver that could not go out automatically: one tap for the owner to send it. */
 export async function notifyDriverMessage(what: string, wa: WaResult) {
   if (wa.sent) return;
-  await toAll(what + (wa.link ? '\nاضغط الزرار وابعتها للسواق على واتساب.' : '\nرقم السواق مش مظبوط.'), waKb(wa, 'ابعت للسواق على واتساب'));
+  await toRoomsOnly(what + (wa.link ? '\nاضغط الزرار وابعتها للسواق على واتساب.' : '\nرقم السواق مش مظبوط.'), waKb(wa, 'ابعت للسواق على واتساب'));
 }
 
 export async function notifyReminder(b: any, wa: WaResult) {
@@ -775,15 +873,24 @@ export async function testAdminBot(): Promise<string> {
 }
 
 /** Someone signed up on a collab event page. */
-export async function notifyCollabRsvp(r: { full_name: string; phone: string; people: number; note?: string | null }, c: { partner_name: string; title: { ar?: string; en?: string }; event_date: string | null }, updated: boolean) {
+export async function notifyCollabRsvp(
+  r: { full_name: string; phone: string; people: number; note?: string | null; pay_method?: string | null; proof_url?: string | null },
+  c: { partner_name: string; title: { ar?: string; en?: string }; event_date: string | null },
+  updated: boolean
+) {
+  const payLine = r.pay_method === 'instapay'
+    ? `📱 الدفع: إنستاباي للشريك${r.proof_url ? ' (تم إرفاق إيصال التحويل)' : ' (لم يُرفق إيصال)'}`
+    : '💵 الدفع: كاش في المكان';
+
   await toAll([
     `${updated ? '✏️ عدّل تسجيله' : '🎟 تسجيل جديد'} · ${c.title.ar || c.title.en} & ${c.partner_name}${c.event_date ? ` (${c.event_date})` : ''}`,
     `${r.full_name} · ${r.phone} · ${r.people} فرد`,
+    payLine,
     r.note ? `ملاحظة: ${r.note}` : '',
   ].filter(Boolean).join('\n'));
 }
 
 /** A new job / volunteer application from the website ("Join the team"). */
 export async function notifyApplicationText(text: string) {
-  await toAll(text);
+  await toRoomsOnly(text);
 }

@@ -13,6 +13,7 @@ import { weeklyMenu, WEEKDAYS, BREAKFAST_SLOTS } from '@/services/weekly-menu';
 import { MealSlot, type MenuChoice } from './meal-slot';
 import { QuestionsEditor } from './questions-editor';
 import { VideoCover } from './video-cover';
+import { RegularVideo } from './regular-video';
 import { MapPicker } from '../../events/edit/[id]/map-picker';
 import { ImageInput, UploadGuard } from '@/components/image-input';
 import { collabSaveAction, collabDeleteAction, collabRsvpAction, collabCloneAction, collabCancelAction, collabUncancelAction } from '../actions';
@@ -104,6 +105,7 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
                   </div>
                 ))}
                 <div className="md:col-span-2"><VideoCover current={c.cover_video ?? null} /></div>
+                <div className="md:col-span-2 border-t border-cocoa-100 pt-4"><RegularVideo current={c.regular_video ?? null} /></div>
               </div>
             </Card>
             <Card title="Photos">
@@ -149,13 +151,61 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
                 <div><Lbl htmlFor="c-pre">Price / entry note (English, optional)</Lbl><input id="c-pre" name="priceEn" defaultValue={c.price_note?.en ?? ''} placeholder="e.g. Free entry · dinner EGP 300" className={Input} /></div>
               </div>
             </Card>
-            <Card title="Ticket price">
-              <div className="grid gap-2 text-sm">
-                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="free" defaultChecked={(c.price_mode ?? 'free') === 'free'} /> Free</label>
-                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="pwyw" defaultChecked={c.price_mode === 'pwyw'} /> Pay what you want (the guest writes the amount)</label>
-                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="fixed" defaultChecked={c.price_mode === 'fixed'} /> Fixed price</label>
-                <div><Lbl htmlFor="c-pr">Price per ticket, EGP (fixed price; for pay what you want it is the suggested amount)</Lbl><input id="c-pr" name="price" type="number" min={0} step="any" defaultValue={c.price_cents ? c.price_cents / 100 : ''} className={Input} dir="ltr" /></div>
-                <p className="text-xs text-slate-500">Paid at the villa (no online payment on this page).</p>
+            <Card title="Ticket price & Payment">
+              <div className="grid gap-3 text-sm">
+                <div>
+                  <Lbl>Price mode</Lbl>
+                  <div className="mt-1 flex flex-wrap gap-4">
+                    <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="free" defaultChecked={(c.price_mode ?? 'free') === 'free'} /> Free</label>
+                    <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="pwyw" defaultChecked={c.price_mode === 'pwyw'} /> Pay what you want (the guest writes the amount)</label>
+                    <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="fixed" defaultChecked={c.price_mode === 'fixed'} /> Fixed price</label>
+                  </div>
+                </div>
+                <div>
+                  <Lbl htmlFor="c-pr">Price per ticket, EGP (fixed price; for pay what you want it is the suggested amount)</Lbl>
+                  <input id="c-pr" name="price" type="number" min={0} step="any" defaultValue={c.price_cents ? c.price_cents / 100 : ''} className={Input} dir="ltr" />
+                </div>
+
+                <div className="border-t border-cocoa-100 pt-3">
+                  <Lbl>Payment methods shown to guests</Lbl>
+                  <div className="mt-1 space-y-2">
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" name="payMethods" value="cash" defaultChecked={(c.pay_methods ?? ['cash']).includes('cash')} />
+                      <span><b>Pay cash at event / reception</b> (كاش عند الحضور في الفعالية أو الاستقبال)</span>
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" name="payMethods" value="instapay" defaultChecked={(c.pay_methods ?? []).includes('instapay')} />
+                      <span><b>InstaPay</b> (تحويل إنستاباي وإرفاق إيصال الدفع)</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-cocoa-200 bg-cocoa-50/70 p-3 space-y-3">
+                  <p className="font-semibold text-cocoa-900 flex items-center gap-2">
+                    <span>📱 Partner InstaPay details (بيانات إنستاباي للشريك)</span>
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    If this event is on the roof or with an external partner (e.g. Solo Travel), write their InstaPay details here so guests transfer directly to them! Empty = Villa Layla’s default account.
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Lbl htmlFor="c-ipa">InstaPay username / IPA (عنوان الدفع)</Lbl>
+                      <input id="c-ipa" name="partnerInstapayAddress" dir="ltr" defaultValue={c.partner_instapay?.address ?? ''} placeholder="e.g. solotravel@instapay" className={Input} />
+                    </div>
+                    <div>
+                      <Lbl htmlFor="c-ipn">Account holder name (اسم صاحب الحساب)</Lbl>
+                      <input id="c-ipn" name="partnerInstapayName" defaultValue={c.partner_instapay?.name ?? ''} placeholder="e.g. Solo Travel / أحمد محمد" className={Input} />
+                    </div>
+                    <div>
+                      <Lbl htmlFor="c-ipp">Phone number (رقم الموبايل)</Lbl>
+                      <input id="c-ipp" name="partnerInstapayPhone" dir="ltr" defaultValue={c.partner_instapay?.phone ?? ''} placeholder="+20 1xx xxx xxxx" className={Input} />
+                    </div>
+                    <div>
+                      <Lbl htmlFor="c-ipl">Direct InstaPay link (رابط الدفع إن وُجد)</Lbl>
+                      <input id="c-ipl" name="partnerInstapayLink" dir="ltr" defaultValue={c.partner_instapay?.link ?? ''} placeholder="https://ipn.eg/..." className={Input} />
+                    </div>
+                  </div>
+                </div>
               </div>
             </Card>
             <Card title="Where people get tickets">
@@ -201,7 +251,7 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
           </div>
           {rsvps.length === 0 ? <Empty>{c.signup_mode === 'link' ? 'Tickets for this event are taken on the other link, so the list is there.' : 'Nobody signed up yet. Share the link on your stories.'}</Empty> : (
             <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead className="text-left text-slate-600"><tr><th className="py-2">Name</th><th>Phone</th><th>Tickets</th>{c.price_mode !== 'free' && <th>To pay</th>}<th>Answers / note</th><th>Booked</th><th /></tr></thead>
+              <thead className="text-left text-slate-600"><tr><th className="py-2">Name</th><th>Phone</th><th>Tickets</th>{c.price_mode !== 'free' && <th>To pay</th>}<th>Payment</th><th>Answers / note</th><th>Booked</th><th /></tr></thead>
               <tbody>{rsvps.map((r) => (
                 <tr key={r.id} className={`border-t border-slate-100 ${r.status !== 'going' ? 'opacity-50' : ''}`}>
                   <td className="py-2"><b>{r.full_name}</b>{r.instagram && <div className="text-xs text-slate-500">@{r.instagram}</div>}{r.email && <div className="text-xs text-slate-500">{r.email}</div>}</td>
@@ -212,6 +262,22 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
                   </td>
                   <td className="tabular-nums">{r.people}</td>
                   {c.price_mode !== 'free' && <td className="text-xs">{ticketMoney(r, c as Collab)}</td>}
+                  <td className="text-xs whitespace-nowrap">
+                    {r.pay_method === 'instapay' ? (
+                      <div className="space-y-1">
+                        <Pill tone="blue">InstaPay</Pill>
+                        {r.proof_url ? (
+                          <a href={r.proof_url} target="_blank" rel="noopener noreferrer" className="block text-cocoa-800 underline font-semibold hover:text-cocoa-900">
+                            View receipt ↗
+                          </a>
+                        ) : (
+                          <span className="block text-[11px] text-slate-400">No receipt</span>
+                        )}
+                      </div>
+                    ) : (
+                      <Pill tone="amber">Cash</Pill>
+                    )}
+                  </td>
                   <td className="max-w-xs text-xs text-slate-600">
                     {(c.questions ?? []).filter((qn) => answerText(r, qn)).map((qn) => <div key={qn.id}><b>{qn.label.en || qn.label.ar}:</b> {answerText(r, qn)}</div>)}
                     {r.note && <div>{r.note}</div>}

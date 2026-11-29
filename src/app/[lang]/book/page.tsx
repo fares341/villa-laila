@@ -36,10 +36,10 @@ export default async function Book({ params, searchParams }: { params: Promise<{
   const err = sp.error ? ((d.book.errors as any)[sp.error] ?? d.book.errors.generic) : null;
   const cur = await getSetting<string>('currency');
   const view = await visitorPriceView();
-  const show = (c: number) => showPrice(c, cur || 'EGP', view, lang);
+  const show = (c: number) => showPrice(c, cur || 'USD', view, lang);
   // Paymob charges EGP: anyone not already seeing EGP is shown the EGP amount too.
   const foreign = view.cur !== 'EGP';
-  const egp = (c: number) => showPrice(c, cur || 'EGP', { cur: 'EGP', fx: view.fx }, lang);
+  const egp = (c: number) => showPrice(c, cur || 'USD', { cur: 'EGP', fx: view.fx }, lang);
   const avail = check?.ok ? await availabilityFor(checkIn!, checkOut!, guests) : [];
   const reqFacts = requiredFacts(await activeRules());
   const nights = check?.ok ? avail[0]?.nights ?? 0 : 0;

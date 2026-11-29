@@ -259,7 +259,7 @@ export async function eventSave(fd: FormData) {
       recurrence: (['daily', 'weekly', 'once'].includes(str(fd.get('recurrence'))) ? str(fd.get('recurrence')) : 'once') as any,
       weekdays: fd.getAll('weekdays').map((x) => parseInt(String(x), 10)).filter((n) => n >= 0 && n <= 6),
       onceDate: str(fd.get('onceDate')) || null, endsOn: str(fd.get('endsOn')) || null, startTime: str(fd.get('startTime')), endTime: str(fd.get('endTime')),
-      payMethods: fd.getAll('payMethods').map(String) as any, active: fd.get('active') === 'on', image, imageUrl: str(fd.get('imageUrl')) || null,
+      payMethods: fd.getAll('payMethods').map(String) as any, active: fd.get('activeSelect') ? fd.get('activeSelect') === '1' : fd.get('active') === 'on', image, imageUrl: str(fd.get('imageUrl')) || null,
     }, u.email);
     const { setEventDeposit, setEventDinner } = await import('@/services/events');
     await setEventDeposit(savedId, cents(fd.get('deposit')) ?? null, u.email);
