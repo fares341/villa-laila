@@ -2019,3 +2019,9 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 .vl-page :where(img, video, iframe, canvas, svg, picture, embed, object) { max-width: 100%; }
 .vl-page :where(pre, code) { white-space: pre-wrap; }
 .vl-page :where(table) { max-width: 100%; }
+
+/* Linked same-day event that doesn't run on the chosen day: shown greyed with its days and a link */
+.evb-addon.off { cursor: default; background: #FAF7F2; border-style: dashed; opacity: .85; }
+.evb-addon.off:hover { border-color: var(--color-border); }
+.evb-addon.off small { color: var(--color-text-secondary); }
+.evb-addon-link { margin-inline-start: auto; flex-shrink: 0; font-size: 13px; font-weight: 700; color: var(--color-primary-dark); text-decoration: underline; text-underline-offset: 3px; }

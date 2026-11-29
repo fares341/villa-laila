@@ -23,6 +23,8 @@ import { communityLink } from '@/services/settings';
 import { WaGroup } from '@/components/wa-group';
 import { ogImages, eventShareImage } from '@/lib/og';
 import { visibleOptions } from '@/services/events';
+import { toEventCard } from '@/services/event-view';
+import { EventsSection } from '@/components/events-section';
 
 export const dynamic = 'force-dynamic';
 
@@ -106,8 +108,11 @@ export default async function EventPage({ params, searchParams }: { params: Prom
       id: a.id, title: tr(a.title, lang), priceCents: Number(a.price_cents), guestMode: guestModeOf(a), guestPriceCents: guestUnitCents(a) ?? (a.guest_price_cents == null ? null : Number(a.guest_price_cents)),
       time: `${timeLabel(a.start_time, lang)} – ${timeLabel(a.end_time, lang)}`,
       left: Object.fromEntries(a.dates.slice(0, 30).map((d) => [d, a.capacity == null ? null : l[d] ?? 0])),
+      // When it runs, so the form can say «only on Mondays» on other days.
+      when: scheduleLabel(a, lang, (d) => dateLabel(d, lang)), next: a.dates[0] ? dateLabel(a.dates[0], lang) : null, href: `/${lang}/events/${a.slug}`,
     };
   }));
+  const linkedCards = addonRows.map((a) => toEventCard(a, lang, view));
   const hasMenu = Object.values(menu).some(Boolean);
   const errMsg = sp.error ? L(ERR[sp.error] ?? ERR[sp.error.split(':')[0]] ?? ERR.generic) : null;
   const schedule = scheduleLabel(ev, lang, (d) => dateLabel(d, lang, { weekday: 'long', day: 'numeric', month: 'long' }));
@@ -220,6 +225,12 @@ export default async function EventPage({ params, searchParams }: { params: Prom
           {groupLink && <WaGroup href={groupLink} lang={lang} kind={ev.whatsapp_group ? 'event' : 'community'} />}
           </div>
         </div>
+        {/* Events linked to this one in the dashboard («Add another event the same day»): always shown here with their
+            own days, and offered on the booking form on the days both happen. */}
+        {linkedCards.length > 0 && (
+          <EventsSection lang={lang} id="combine" slider events={linkedCards}
+            head={{ kicker: L({ en: 'Combine it', ar: 'كمّلها' }), title: L({ en: 'Goes well with', ar: 'يتعمل معاه' }), intro: L({ en: 'Book them together on the days both happen, or on their own day.', ar: 'احجزهم مع بعض في الأيام اللي الاتنين فيها، أو كل واحد في يومه.' }) }} />
+        )}
       </main>
       <ClaudeFooter lang={lang} />
       <ClaudeFabs lang={lang} />

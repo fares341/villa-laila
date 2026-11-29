@@ -51,7 +51,7 @@ export function EventBooker(props: {
   /** Villa guests: pay what they want, a fixed price, or no villa-guest option. */
   guestMode?: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPct?: number | null;
   /** Other events the guest can add on the same day (only those happening on the chosen date are shown). */
-  addons?: { id: string; title: string; priceCents: number; guestMode: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPriceCents: number | null; time: string; left: Record<string, number | null> }[];
+  addons?: { id: string; title: string; priceCents: number; guestMode: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPriceCents: number | null; time: string; left: Record<string, number | null>; when?: string; next?: string | null; href?: string }[];
 }) {
   const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', addons = [] } = props;
   const show = (c: number) => (view ? showPrice(c, currency, view, lang) : fmt(c, currency, lang === 'ar'));
@@ -328,6 +328,15 @@ export function EventBooker(props: {
             <span className="evb-addon-p num" dir="ltr">+{show(dinnerCents)}</span>
           </label>
         )}
+        {/* Linked events that don't happen on the chosen day (or are full): shown greyed with their own days. */}
+        {addons.filter((a) => !dayAddons.includes(a)).map((a) => (
+          <div key={a.id} className="evb-addon off" aria-disabled="true">
+            <input type="checkbox" disabled aria-label={a.title} />
+            <span className="evb-addon-t"><b>{ar ? `${a.title}` : a.title}</b>
+              <small>{!date ? (ar ? 'اختار اليوم الأول' : 'Pick a day first') : date in a.left ? (ar ? 'كامل العدد في اليوم ده' : 'Full on this day') : (ar ? `مش في اليوم ده · ${a.when ?? ''}` : `Not on this day · ${a.when ?? ''}`)}{a.next && !(date in a.left) ? (ar ? ` · أقرب ميعاد ${a.next}` : ` · next ${a.next}`) : ''}</small></span>
+            {a.href && <a className="evb-addon-link" href={a.href}>{ar ? 'صفحته' : 'See it'}</a>}
+          </div>
+        ))}
         {dayAddons.map((a) => (
           <label key={a.id} className={`evb-addon ${addonId === a.id ? 'on' : ''}`}>
             <input type="checkbox" name="addon" value={a.id} checked={addonId === a.id} onChange={(e) => setAddonId(e.target.checked ? a.id : '')} />
