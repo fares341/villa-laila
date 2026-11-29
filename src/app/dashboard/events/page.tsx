@@ -23,7 +23,8 @@ const ST: Record<string, [string, string]> = {
   pay_on_site: ['Pay at door', 'bg-sky-100 text-sky-900'],
   pending_verification: ['Receipt to check', 'bg-amber-100 text-amber-900'],
   awaiting_payment: ['Awaiting payment', 'bg-slate-100 text-slate-800'],
-  expired: ['Expired', 'bg-slate-200 text-slate-600'],
+  expired: ['Not paid · hold ended', 'bg-amber-50 text-amber-900 ring-1 ring-amber-200'],
+  collab: ['Collab ticket', 'bg-violet-100 text-violet-900'],
   cancelled: ['Cancelled', 'bg-red-100 text-red-900'],
 };
 const METHOD: Record<string, string> = { paymob: 'Card (Paymob)', instapay: 'InstaPay', vodafone_cash: 'Vodafone Cash', cash: 'Pay at the door', card: 'Card (POS)' };
@@ -80,11 +81,25 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
   const bookings = await q<any>(`
     SELECT b.*, e.title, e.slug, e.start_time, e.options, e.closed_dates, ax.title addon_title
     FROM event_bookings b JOIN events e ON e.id=b.event_id LEFT JOIN events ax ON ax.id=b.addon_event_id
-    WHERE b.event_date BETWEEN $1 AND $2 AND ($3::text IS NULL OR b.status=$3)
-      AND NOT (b.status='awaiting_payment' AND b.hold_expires_at < now())
-    ORDER BY b.event_date, e.start_time, b.created_at`, [from, to, sp.status || null]);
+    -- Every person who booked stays on the list, paid or not (an InstaPay hold that ran out shows as «Not paid»).
+    -- A search (name / phone / e-mail / ticket code) looks at every date.
+    WHERE (CASE WHEN $4::text <> '' THEN (b.full_name ILIKE $4 OR b.phone ILIKE $4 OR coalesce(b.email,'') ILIKE $4 OR b.ticket_code ILIKE $4)
+                ELSE b.event_date BETWEEN $1 AND $2 END)
+      AND ($3::text IS NULL OR (CASE WHEN b.status='awaiting_payment' AND b.hold_expires_at < now() THEN 'expired' ELSE b.status END)=$3)
+    ORDER BY b.event_date, e.start_time, b.created_at`, [from, to, sp.status && sp.status !== 'collab' ? sp.status : null, sp.q?.trim() ? `%${sp.q.trim()}%` : '']).then((rows) =>
+    rows.map((b: any) => (b.status === 'awaiting_payment' && b.hold_expires_at && new Date(b.hold_expires_at) < new Date() ? { ...b, status: 'expired' } : b)));
+  // Collab-event tickets of the same period (they are managed on the collab page, listed here so nobody is missed).
+  const collabRows = sp.status && sp.status !== 'collab' ? [] : await q<any>(`
+    SELECT r.*, c.id collab_id, c.slug collab_slug, c.title collab_title, c.partner_name, c.event_date, c.start_time, c.price_mode, c.price_cents
+    FROM collab_rsvps r JOIN collabs c ON c.id=r.collab_id
+    WHERE (CASE WHEN $3::text <> '' THEN (r.full_name ILIKE $3 OR r.phone ILIKE $3 OR coalesce(r.email,'') ILIKE $3)
+                ELSE c.event_date BETWEEN $1 AND $2 END)
+    ORDER BY c.event_date, c.start_time, r.created_at`, [from, to, sp.q?.trim() ? `%${sp.q.trim()}%` : '']).catch(() => []);
   const byDay = new Map<string, any[]>();
-  for (const b of bookings) byDay.set(b.event_date, [...(byDay.get(b.event_date) ?? []), b]);
+  for (const b of sp.status === 'collab' ? [] : bookings) byDay.set(b.event_date, [...(byDay.get(b.event_date) ?? []), b]);
+  const collabByDay = new Map<string, any[]>();
+  for (const r of collabRows) { const d = r.event_date ?? 'no-date'; collabByDay.set(d, [...(collabByDay.get(d) ?? []), r]); if (!byDay.has(d)) byDay.set(d, []); }
+  const days = [...byDay.keys()].sort();
   const live = bookings.filter((b) => ['paid', 'pay_on_site', 'pending_verification'].includes(b.status));
   const people = live.reduce((s, b) => s + b.quantity, 0);
   const paidEgp = bookings.filter((b) => b.status === 'paid').reduce((s, b) => s + Number(b.total_cents), 0);
@@ -104,7 +119,7 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
       {receipts.length > 0 && <p className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><b>{receipts.length}</b> InstaPay receipt(s) waiting. <Link className="font-semibold underline" href="/dashboard/payments">Check them in Payments to check</Link>.</p>}
       <section className="rounded-2xl border border-cocoa-200 bg-white p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          {[['Today', today, today], ['Tomorrow', addDays(today, 1), addDays(today, 1)], ['Next 7 days', today, addDays(today, 6)], ['Next 14 days', today, addDays(today, 13)], ['Next 30 days', today, addDays(today, 29)]].map(([l, f, t]) => {
+          {[['Past 30 days', addDays(today, -30), addDays(today, -1)], ['Past 7 days', addDays(today, -7), addDays(today, -1)], ['Today', today, today], ['Tomorrow', addDays(today, 1), addDays(today, 1)], ['Next 7 days', today, addDays(today, 6)], ['Next 14 days', today, addDays(today, 13)], ['Next 30 days', today, addDays(today, 29)]].map(([l, f, t]) => {
             const on = from === f && to === t;
             return <Link key={l} href={`/dashboard/events?from=${f}&to=${t}${sp.status ? `&status=${sp.status}` : ''}`} className={`rounded-full border px-3 py-1.5 text-sm font-medium ${on ? 'border-cocoa-800 bg-cocoa-800 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-cocoa-50'}`}>{l}</Link>;
           })}
@@ -116,19 +131,31 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
             <button className={BtnGhost}>Show</button>
           </form>
         </div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <form className="flex flex-1 flex-wrap items-center gap-2 text-sm">
+            <input type="search" name="q" defaultValue={sp.q ?? ''} placeholder="Find a guest on any date: name, phone, e-mail or ticket code" aria-label="Find a guest" className="h-10 min-w-[16rem] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+            <button className={BtnGhost}>Find</button>
+            {sp.q && <Link className="text-xs underline" href={`/dashboard/events?from=${from}&to=${to}`}>Clear</Link>}
+          </form>
+          <a className={Btn} href={`/api/dashboard/event-bookings-xlsx?from=${from}&to=${to}${sp.status ? `&status=${sp.status}` : ''}${sp.q ? `&q=${encodeURIComponent(sp.q)}` : ''}`}><Icon name="download" size={16} /> Export to Excel</a>
+        </div>
+        {sp.q && <p className="mb-3 text-sm text-slate-600">Results for «{sp.q}» on every date.</p>}
         <div className="mb-5 flex flex-wrap gap-1.5 text-xs">
           {[['', 'All'], ...Object.entries(ST).map(([k, [l]]) => [k, l])].map(([k, l]) => (
             <Link key={k} href={`/dashboard/events?from=${from}&to=${to}${k ? `&status=${k}` : ''}`} className={`rounded-full px-2.5 py-1 font-semibold ${(sp.status || '') === k ? 'bg-cocoa-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{l}</Link>
           ))}
         </div>
-        {bookings.length === 0 ? <Empty>No event bookings in this period.</Empty> : (
-          [...byDay.entries()].map(([day, rows]) => (
+        {days.length === 0 ? <Empty>No event bookings in this period.</Empty> : (
+          days.map((day) => [day, byDay.get(day) ?? []] as [string, any[]]).map(([day, rows]) => (
             <div key={day} className="mb-6 last:mb-0">
               <h3 className="sticky top-0 z-[1] mb-2 flex flex-wrap items-center gap-2 bg-white py-1 text-sm font-semibold text-cocoa-800">
-                {new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z'))}
+                {day === 'no-date' ? 'Collab events without a date' : new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z'))}
                 {day === today && <span className="rounded-full bg-cocoa-800 px-2 py-0.5 text-xs text-white">Today</span>}
                 <span className="text-xs font-normal text-slate-500">{rows.filter((b: any) => !['cancelled', 'expired'].includes(b.status)).reduce((t: number, b: any) => t + b.quantity, 0)} guest(s)</span>
                 {dinners(rows) > 0 && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">{dinners(rows)} dinner{dinners(rows) === 1 ? '' : 's'} for the kitchen</span>}
+                {[...new Map(rows.map((b: any) => [b.event_id, b])).values()].map((e: any) => (
+                  <a key={e.event_id} className="ms-auto inline-flex items-center gap-1 rounded-full border border-cocoa-200 px-2.5 py-0.5 text-xs font-semibold text-cocoa-800 hover:bg-cocoa-50" href={`/api/dashboard/event-bookings-xlsx?event=${e.event_id}&date=${day}`} title="Every booking of this event on this day, as an Excel file"><Icon name="download" size={12} /> Excel · {tr(e.title, 'en')}</a>
+                ))}
               </h3>
               {canEdit && day >= today && [...new Map(rows.map((b: any) => [b.event_id, b])).values()].map((e: any) => {
                 const mine = rows.filter((b: any) => b.event_id === e.event_id);
@@ -170,7 +197,7 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
                   const phone = normalizePhone(b.phone);
                   const open = !['cancelled', 'expired'].includes(b.status);
                   return (
-                    <li key={b.id} className={`flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border px-4 py-3 ${open ? 'border-slate-200' : 'border-slate-100 bg-slate-50 opacity-70'}`}>
+                    <li key={b.id} className={`flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border px-4 py-3 ${b.status === 'cancelled' ? 'border-slate-100 bg-slate-50 opacity-70' : b.status === 'expired' ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200'}`}>
                       <div className="w-14 shrink-0 text-center"><b className="block text-sm tabular-nums text-cocoa-800">{b.start_time}</b><span className="text-[11px] text-slate-500">× {b.quantity}</span></div>
                       <div className="min-w-[12rem] flex-1">
                         <p className="font-semibold text-slate-900">{b.full_name}{b.is_hotel_guest && <span className="ms-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">Hotel guest {b.stay_reference}</span>}</p>
@@ -190,7 +217,7 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
                       </div>
                       <div className="flex w-full flex-wrap justify-end gap-1.5 sm:w-auto">
                         {b.status === 'paid' && !b.checked_in_at && <form action={checkInEventAction}><input type="hidden" name="id" value={b.id} /><button className={Btn}>Check in</button></form>}
-                        {['pay_on_site', 'awaiting_payment'].includes(b.status) && <a href="/pos" target="_blank" rel="noopener" className={Btn} title="POS → Event ticket payment">Pay on POS</a>}
+                        {['pay_on_site', 'awaiting_payment', 'expired'].includes(b.status) && <a href="/pos" target="_blank" rel="noopener" className={Btn} title="POS → Event ticket payment">Pay on POS</a>}
                         {open && !b.confirmed_at && b.status !== 'pending_verification' && <form action={confirmEventBookingAction}><input type="hidden" name="id" value={b.id} /><button className={BtnGhost} title="Tells the guest on WhatsApp the booking is confirmed">Confirm</button></form>}
                         {b.cancel_message && phone && !String(b.cancel_notified ?? '').includes('wa')
                           ? <a className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700" href={`https://wa.me/${phone}?text=${encodeURIComponent(b.cancel_message)}`} target="_blank" rel="noopener" title="Opens WhatsApp with the cancellation message ready"><Icon name="message-square" size={16} /> Send cancellation</a>
@@ -201,6 +228,31 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
                   );
                 })}
               </ul>
+              {(collabByDay.get(day) ?? []).length > 0 && [...new Map((collabByDay.get(day) ?? []).map((r: any) => [r.collab_id, r])).values()].map((c: any) => {
+                const list = (collabByDay.get(day) ?? []).filter((r: any) => r.collab_id === c.collab_id);
+                return (
+                  <div key={c.collab_id} className="mt-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
+                    <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                      <b className="text-violet-900">{c.collab_title?.en || c.collab_title?.ar} · with {c.partner_name}</b>
+                      <span className="text-xs text-slate-600">{list.filter((r: any) => r.status === 'going').reduce((t: number, r: any) => t + Number(r.people || 1), 0)} people</span>
+                      <Link className="ms-auto text-xs font-semibold underline" href={`/dashboard/collabs/${c.collab_id}#list`}>Open the collab list</Link>
+                      <a className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-white px-2.5 py-0.5 text-xs font-semibold text-violet-900" href={`/api/dashboard/event-bookings-xlsx?collab=${c.collab_id}`}><Icon name="download" size={12} /> Excel</a>
+                    </div>
+                    <ul className="grid gap-1.5">
+                      {list.map((r: any) => (
+                        <li key={r.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-white px-3 py-2 text-sm ${r.status === 'going' ? '' : 'opacity-60'}`}>
+                          <span className="w-10 text-center text-xs text-slate-500">× {r.people}</span>
+                          <b className="min-w-[10rem] flex-1 text-slate-900">{r.full_name}</b>
+                          <a className="text-xs underline" dir="ltr" href={`https://wa.me/${normalizePhone(r.phone)}`} target="_blank" rel="noopener">{r.phone}</a>
+                          {r.email && <span className="text-xs text-slate-500">{r.email}</span>}
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.status !== 'going' ? 'bg-red-100 text-red-900' : r.pay_status === 'paid' ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-800'}`}>{r.status !== 'going' ? 'Cancelled' : r.pay_status === 'paid' ? 'Paid' : `Not paid yet${r.pay_method ? ` · ${r.pay_method}` : ''}`}</span>
+                          {r.checked_in_at && <span className="text-[11px] text-emerald-700">arrived</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
             </div>
           ))
         )}
