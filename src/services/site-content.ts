@@ -11,6 +11,8 @@ export type Loc = { ar?: string; en?: string };
 export type SiteTour = {
   id: string; sort_order: number; active: boolean; name: Loc; duration: Loc; tag: Loc;
   included: { ar?: string[]; en?: string[] }; excluded: Loc; image: string | null;
+  /** Slug of its full tour page (Dashboard → Tours), when that page is live. */
+  page?: string | null;
 };
 export type SiteFilm = { id: string; kind: 'main' | 'reel'; sort_order: number; active: boolean; video: string; poster: string | null };
 
@@ -25,7 +27,10 @@ const lines = (s: unknown) => String(s ?? '').split(/\r?\n/).map((x) => x.trim()
 /* ───────── Day trips ───────── */
 
 export async function listTours(all = false): Promise<SiteTour[]> {
-  return q<SiteTour>(`SELECT id, sort_order, active, name, duration, tag, included, excluded, image FROM site_tours ${all ? '' : 'WHERE active'} ORDER BY sort_order, name->>'en'`).catch(() => []);
+  return q<SiteTour>(`SELECT s.id, s.sort_order, s.active, s.name, s.duration, s.tag, s.included, s.excluded, s.image,
+      (SELECT t.slug FROM tours t WHERE t.site_tour_id = s.id AND t.active LIMIT 1) AS page
+    FROM site_tours s ${all ? '' : 'WHERE s.active'} ORDER BY s.sort_order, s.name->>'en'`)
+    .catch(() => q<SiteTour>(`SELECT id, sort_order, active, name, duration, tag, included, excluded, image FROM site_tours ${all ? '' : 'WHERE active'} ORDER BY sort_order, name->>'en'`).catch(() => []));
 }
 
 export async function saveTour(id: string | null, f: Record<string, unknown>, actor: string): Promise<string> {

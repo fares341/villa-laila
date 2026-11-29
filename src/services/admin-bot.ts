@@ -894,3 +894,34 @@ export async function notifyCollabRsvp(
 export async function notifyApplicationText(text: string) {
   await toRoomsOnly(text);
 }
+
+/** A tour booked on the website, or its InstaPay receipt arrived (sent with the receipt photo). */
+export async function notifyTourBooking(bookingId: string, what: 'new' | 'proof' = 'new') {
+  const { token, chat_ids } = await getAdminBotConfig();
+  if (!token) return;
+  const b = (await q<any>(`SELECT b.*, t.title, t.options, t.age_categories FROM tour_web_bookings b JOIN tours t ON t.id=b.tour_id WHERE b.id=$1`, [bookingId]))[0];
+  if (!b) return;
+  if (what === 'new') {
+    if (b.admin_notified_at) return;
+    await q(`UPDATE tour_web_bookings SET admin_notified_at=now() WHERE id=$1`, [bookingId]);
+  }
+  const opt = (b.options ?? []).find((o: any) => o.key === b.option_key);
+  const who = Object.entries(b.counts ?? {}).map(([k, n]) => `${n} ${(b.age_categories ?? []).find((a: any) => a.key === k)?.label?.ar || k}`).join(' + ');
+  const pay = b.pay_method === 'cash' ? '💵 هيدفع في الفيلا' : b.pay_method === 'paymob' ? '💳 Paymob' : b.status === 'pending_verification' ? '📱 إنستاباي · الإيصال وصل (في الصورة)' : '📱 إنستاباي · لسه مارفعش الإيصال';
+  const base = await import('@/lib/base-url').then((m) => m.siteBase()).catch(() => '');
+  const text = [
+    `${what === 'proof' ? '🧾 إيصال جولة' : '🧭 حجز جولة جديد'} · ${b.code}`,
+    `${b.title?.ar || b.title?.en}${opt ? ` · ${opt.name?.ar || opt.name?.en}` : ''}`,
+    `📅 ${b.tour_date}${b.start_time ? ` · ${b.start_time}` : ''} · ${who || b.people + ' فرد'}`,
+    `${b.full_name} · ${b.phone}${b.email ? ` · ${b.email}` : ''}`,
+    `الإجمالي: ${(Number(b.total_cents) / 100).toLocaleString('en-US')} ${b.currency}`,
+    pay,
+    b.note ? `ملاحظة: ${b.note}` : '',
+  ].filter(Boolean).join('\n');
+  const phone = String(b.phone).replace(/\D/g, '').replace(/^0/, '20');
+  const kb: Kb = [[{ text: 'افتح الحجوزات', url: `${base}/dashboard/site-tours/bookings?q=${b.code}` }, { text: 'واتساب الضيف', url: `https://wa.me/${phone}` }]];
+  for (const id of chat_ids) {
+    if (what === 'proof' && b.proof) await adminApi.file(id, String(b.proof_mime).startsWith('image/') && !/heic|heif/.test(b.proof_mime) ? 'photo' : 'document', b.proof, b.proof_mime, text, kb).catch((e) => console.error('[admin bot tour]', e.message));
+    else await adminApi.send(id, text, kb).catch((e) => console.error('[admin bot tour]', e.message));
+  }
+}

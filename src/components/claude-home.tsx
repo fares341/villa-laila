@@ -28,7 +28,7 @@ export type ClaudeHomeProps = {
   initialRates?: LiveRoomStatusMap;
   events?: EventCard[];
   /** From the dashboard (Website): day trips, guest films and room photos by room code. */
-  tours?: { name: Loc; duration: Loc; tag: Loc; included: { ar?: string[]; en?: string[] }; excluded: Loc; image: string | null }[] | null;
+  tours?: { name: Loc; duration: Loc; tag: Loc; included: { ar?: string[]; en?: string[] }; excluded: Loc; image: string | null; page?: string | null }[] | null;
   films?: GuestFilmsData | null;
   roomPhotos?: Record<string, string[]>;
   slides?: { video: string; poster: string | null; label: Loc; sub: Loc; crumb: Loc }[] | null;
@@ -678,8 +678,8 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
   // Day trips are managed in the dashboard (Website → Day trips); the list above is the fallback.
   const L = (x: Loc | undefined) => (isAr ? x?.ar || x?.en : x?.en || x?.ar) || '';
   const TOURS = siteTours && siteTours.length
-    ? siteTours.map((t) => ({ name: L(t.name), dur: L(t.duration), tag: L(t.tag), img: t.image || '/photos/gallery_and_hostel/grand.avif', incl: (isAr ? t.included.ar?.length ? t.included.ar : t.included.en : t.included.en?.length ? t.included.en : t.included.ar) ?? [], excl: L(t.excluded) }))
-    : BASE_TOURS;
+    ? siteTours.map((t) => ({ name: L(t.name), dur: L(t.duration), tag: L(t.tag), img: t.image || '/photos/gallery_and_hostel/grand.avif', incl: (isAr ? t.included.ar?.length ? t.included.ar : t.included.en : t.included.en?.length ? t.included.en : t.included.ar) ?? [], excl: L(t.excluded), page: t.page ?? null }))
+    : BASE_TOURS.map((t) => ({ ...t, page: null as string | null }));
 
   const REVIEWS = [
     {
@@ -1323,9 +1323,15 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
                     </div>
                   )}
                   <div className="row" style={{ marginTop: '12px' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-primary-dark)' }}>
-                      {isAr ? 'الأسعار عبر واتساب الاستقبال' : 'Inquire on WhatsApp'}
-                    </span>
+                    {t.page ? (
+                      <a href={`/${lang}/tours/${t.page}`} style={{ fontSize: '13px', fontWeight: 800, color: 'var(--color-primary-dark)', textDecoration: 'underline', textUnderlineOffset: 3, whiteSpace: 'nowrap' }}>
+                        {isAr ? 'التفاصيل' : 'See details'}
+                      </a>
+                    ) : (
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-primary-dark)' }}>
+                        {isAr ? 'الأسعار عبر واتساب الاستقبال' : 'Inquire on WhatsApp'}
+                      </span>
+                    )}
                     <a
                       className="btn btn-wa btn-sm"
                       href={wa(isAr ? `مرحباً، أود الاستفسار عن موعد وسعر رحلة: ${t.name}` : `Hello, I’d like to inquire about dates and price for: ${t.name}`)}

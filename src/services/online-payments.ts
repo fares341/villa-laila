@@ -83,7 +83,11 @@ export async function reservationDue(reservationId: string, _totalCents?: number
 }
 
 /** Where to send the guest after Paymob: their ticket or booking page. */
-export async function landingFor(op: { kind: string; event_booking_id: string | null; reservation_id: string | null }, lang = 'en'): Promise<string> {
+export async function landingFor(op: { kind: string; event_booking_id: string | null; reservation_id: string | null; tour_booking_id?: string | null }, lang = 'en'): Promise<string> {
+  if (op.kind === 'tour' && op.tour_booking_id) {
+    const b = (await q<any>('SELECT code, language FROM tour_web_bookings WHERE id=$1', [op.tour_booking_id]))[0];
+    return b ? `/${b.language || lang}/tours/booked/${b.code}` : `/${lang}`;
+  }
   if (op.kind === 'event' && op.event_booking_id) {
     const b = (await q<any>('SELECT ticket_code, language FROM event_bookings WHERE id=$1', [op.event_booking_id]))[0];
     return b ? `/${b.language || lang}/tickets/${b.ticket_code}` : `/${lang}`;
@@ -118,7 +122,9 @@ export async function applyPaymobTxn(t: PaymobTxn, raw: unknown): Promise<any | 
 
     await c.query(`UPDATE online_payments SET status='paid', provider_txn_id=$2, provider_order_id=COALESCE(provider_order_id,$3), raw=jsonb_build_object('booking', raw->'booking', 'txn', $4::jsonb), updated_at=now() WHERE id=$1`,
       [op.id, t.txnId, t.orderId, JSON.stringify(raw)]);
-    if (op.kind === 'event') {
+    if (op.kind === 'tour') {
+      await c.query(`UPDATE tour_web_bookings SET status='paid', paid_at=now(), hold_expires_at=NULL, pay_method='paymob', updated_at=now() WHERE id=$1 AND status <> 'cancelled'`, [op.tour_booking_id]);
+    } else if (op.kind === 'event') {
       await c.query(`UPDATE event_bookings SET status='paid', paid_at=now(), paid_cents=total_cents, hold_expires_at=NULL, pay_method='paymob', updated_at=now() WHERE id=$1 AND status <> 'cancelled'`, [op.event_booking_id]);
     } else {
       // Paid by card/wallet through Paymob: the provider confirmed it (HMAC-verified), so it counts as verified.
@@ -135,7 +141,7 @@ export async function applyPaymobTxn(t: PaymobTxn, raw: unknown): Promise<any | 
       await c.query(`INSERT INTO reservation_events(reservation_id,actor,action,detail) VALUES($1,'paymob','payment.online',$2)`,
         [op.reservation_id, JSON.stringify({ amount: op.amount_cents, txn: t.txnId })]);
     }
-    await audit('paymob', 'payment.paymob', op.kind === 'event' ? 'event_booking' : 'reservation', op.event_booking_id ?? op.reservation_id, { amount: op.amount_cents, txn: t.txnId }, c as unknown as Q);
+    await audit('paymob', 'payment.paymob', op.kind === 'event' ? 'event_booking' : op.kind === 'tour' ? 'tour_booking' : 'reservation', op.event_booking_id ?? op.tour_booking_id ?? op.reservation_id, { amount: op.amount_cents, txn: t.txnId }, c as unknown as Q);
     return { ...op, status: 'paid', justPaid: true };
   });
 }
