@@ -9,7 +9,12 @@ import { HeroMedia } from '@/app/[lang]/events/[slug]/hero-media';
 import { toEmbed } from '@/content/videos';
 import { RsvpForm } from './rsvp-form';
 import { PhotoStrip } from './photo-strip';
-import { weeklyMenu } from '@/services/weekly-menu';
+import { weeklyMenu, mealDayStatus, dayKey } from '@/services/weekly-menu';
+import { WeekMenuCard } from '@/app/[lang]/events/[slug]/week-menu';
+import { q } from '@/lib/db';
+import { EVENT_COLS, guestModeOf, guestUnitCents } from '@/services/events';
+import { isBookableDate } from '@/lib/event-dates';
+import { collabGuestUnit } from '@/services/collabs';
 import { EventsSection } from '@/components/events-section';
 import { moreEventsFor } from '@/services/event-view';
 import { visitorPriceView } from '@/services/visitor-currency';
@@ -62,6 +67,23 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
   // Each time kept whole (so Arabic "8:00 م" never gets split by the direction of the line).
   const hoursEl = hoursList.map((h, i) => <React.Fragment key={i}>{i > 0 && ' – '}<bdi>{h}</bdi></React.Fragment>);
   const title = t(c.title, ar);
+  // Same options as a normal event: «what's included», the day's menu, villa-guest price, dinner, choices and another event that day.
+  const includes = (ar ? (c.includes?.ar?.length ? c.includes.ar : c.includes?.en) : (c.includes?.en?.length ? c.includes.en : c.includes?.ar)) ?? [];
+  const menuKind = c.menu_kind ?? (c.dinner_cents ? 'dinner' : 'none');
+  const dayOff = c.event_date ? await mealDayStatus(c.event_date, c.event_date) : {};
+  const dayMenu = c.event_date && menuKind !== 'none' && !c.meals.length ? await weeklyMenu(menuKind) : null;
+  const dinnerOff = c.event_date ? dayOff[dayKey(c.event_date, 'dinner')] ?? null : null;
+  const addons = c.event_date && (c.addon_event_ids ?? []).length
+    ? (await q<any>(`SELECT ${EVENT_COLS} FROM events WHERE id = ANY($1::uuid[]) AND active`, [c.addon_event_ids]).catch(() => []))
+        .filter((e) => isBookableDate(e, c.event_date!))
+        .map((e) => ({ id: e.id as string, title: t(e.title, ar), price: Number(e.price_cents), guest: guestModeOf(e) === 'none' ? null : guestModeOf(e) === 'pwyw' ? 0 : guestUnitCents(e) ?? Number(e.price_cents) }))
+    : [];
+  const extras = {
+    options: (c.options ?? []).filter((o) => !o.hidden).map((o, i) => ({ key: o.key, label: ar ? o.ar || o.en : o.en || o.ar, off: menuKind === 'breakfast' && i < 2 && c.event_date ? dayOff[dayKey(c.event_date, 'breakfast', i)] ?? null : null })).filter((o) => o.off !== 'hidden'),
+    guestMode: c.guest_mode ?? 'none', guestUnit: collabGuestUnit(c as any),
+    dinnerCents: c.dinner_cents && dinnerOff !== 'hidden' ? c.dinner_cents : null, dinnerOff: dinnerOff === 'unavailable',
+    addons,
+  };
   // Meals picked from the villa's weekly menu follow the menu (its current photo, name and points).
   const menus = c.meals.some((m) => m.from) ? { dinner: await weeklyMenu('dinner'), breakfast: await weeklyMenu('breakfast') } : null;
   const meals = c.meals.map((m) => {
@@ -148,7 +170,13 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
 
             <div className="evd-mapbox"><iframe src={`https://www.google.com/maps?q=${encodeURIComponent(mapQuery)}&z=16&output=embed`} title={L('Map', 'الخريطة')} loading="lazy" referrerPolicy="no-referrer-when-downgrade" /></div>
 
-            <EventAbout isAr={ar} text={t(c.description, ar)} includes={[]} note="" />
+            <EventAbout isAr={ar} text={t(c.description, ar)} includes={includes} note="" />
+            {dayMenu && c.event_date && (
+              <WeekMenuCard ar={ar} menu={dayMenu} today={new Date().toISOString().slice(0, 10)} initialDate={c.event_date} fallback={false}
+                dayStatus={menuKind === 'dinner' && dinnerOff ? { [c.event_date]: dinnerOff } : {}}
+                priceLabel={menuKind === 'dinner' && c.dinner_cents ? (ar ? `+ ${c.dinner_cents / 100} ج.م للفرد` : `+ EGP ${c.dinner_cents / 100} per person`) : null}
+                dates={[{ date: c.event_date, label: when ?? "", sub: '', left: null }]} />
+            )}
 
             {c.regular_video && (() => {
               const emb = toEmbed(c.regular_video);
@@ -220,7 +248,7 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
                   <small dir="ltr">{(() => { try { return new URL(c.signup_url!).hostname.replace(/^www\./, ''); } catch { return ''; } })()}</small>
                 </div>
               ) : (
-                <RsvpForm slug={c.slug} ar={ar} askEmail={c.ask_email} questions={c.questions ?? []} priceMode={c.price_mode ?? 'free'} priceCents={c.price_cents ?? null} maxPeople={left == null ? 10 : Math.min(10, left)} title={title} partner={c.partner_name} calendarUrl={cal} payMethods={c.pay_methods ?? ['cash']} partnerInstapay={c.partner_instapay ?? {}} />
+                <RsvpForm slug={c.slug} ar={ar} askEmail={c.ask_email} questions={c.questions ?? []} priceMode={c.price_mode ?? 'free'} priceCents={c.price_cents ?? null} maxPeople={left == null ? 10 : Math.min(10, left)} title={title} partner={c.partner_name} calendarUrl={cal} payMethods={c.pay_methods ?? ['cash']} partnerInstapay={c.partner_instapay ?? {}} extras={extras} />
               )}
             </aside>
             {groupLink && <WaGroup href={groupLink} lang={lang} kind={c.whatsapp_group ? 'event' : 'community'} />}

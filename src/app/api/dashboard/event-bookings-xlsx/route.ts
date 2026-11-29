@@ -53,14 +53,15 @@ export async function GET(req: Request) {
   });
 
   const collabRows = async (where: string, params: unknown[]) => {
-    const rows = await q<any>(`SELECT r.*, c.title ctitle, c.partner_name, c.event_date, c.start_time, c.questions FROM collab_rsvps r JOIN collabs c ON c.id=r.collab_id
+    const rows = await q<any>(`SELECT r.*, c.title ctitle, c.partner_name, c.event_date, c.start_time, c.questions, c.options copts, (SELECT title FROM events WHERE id=r.addon_event_id) atitle FROM collab_rsvps r JOIN collabs c ON c.id=r.collab_id
       WHERE ${where} ORDER BY c.event_date, r.created_at`, params);
     return rows.map((r) => {
       const qs = (r.questions ?? []) as { id: string; labelEn?: string; label?: { en?: string } }[];
       const extra = Object.fromEntries(qs.map((qn) => [qn.labelEn || qn.label?.en || qn.id, ([] as string[]).concat((r.answers ?? {})[qn.id] ?? []).join(', ')]));
       return {
         Date: day(r.event_date), Time: r.start_time ?? '', Event: `${r.ctitle?.en || r.ctitle?.ar || ''} · with ${r.partner_name}`, Name: r.full_name, Phone: r.phone,
-        Email: r.email ?? '', People: r.people, Instagram: r.instagram ?? '', Offer: money(r.offer_cents), Payment: r.pay_method ?? '',
+        Email: r.email ?? '', People: r.people,
+        Choice: ((r.copts ?? []) as { key: string; en: string }[]).find((o) => o.key === r.option_key)?.en ?? '', 'Villa guest': r.is_hotel_guest ? 'Yes' : '', Dinner: r.dinner ? 'Yes' : '', 'Same-day event': r.atitle?.en || r.atitle?.ar || '', Total: money(r.total_cents), Instagram: r.instagram ?? '', Offer: money(r.offer_cents), Payment: r.pay_method ?? '',
         'Payment status': r.status !== 'going' ? 'Cancelled' : r.pay_status === 'paid' ? 'Paid' : 'Not paid yet', Arrived: r.checked_in_at ? when(r.checked_in_at) : '',
         Note: r.note ?? '', ...extra, 'Booked at': when(r.created_at),
       };

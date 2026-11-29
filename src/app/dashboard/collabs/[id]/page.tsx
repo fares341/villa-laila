@@ -16,6 +16,9 @@ import { VideoCover } from './video-cover';
 import { RegularVideo } from './regular-video';
 import { MapPicker } from '../../events/edit/[id]/map-picker';
 import { ImageInput, UploadGuard } from '@/components/image-input';
+import { OptionsEditor } from '../../events/edit/[id]/options-editor';
+import { q } from '@/lib/db';
+import { tr } from '@/services/events';
 import { collabSaveAction, collabDeleteAction, collabRsvpAction, collabCloneAction, collabCancelAction, collabUncancelAction } from '../actions';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +28,8 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
   const { id } = await params;
   const sp = await searchParams;
   const isNew = id === 'new';
+  const money = (x?: number | null) => (x == null ? '' : String(x / 100));
+  const others = await q<any>(`SELECT id, title, price_cents FROM events WHERE active ORDER BY sort_order, slug LIMIT 40`).catch(() => []);
   if (!isNew && !/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const canEdit = can(u.role, 'events.manage');
   if (isNew && !canEdit) notFound();
@@ -208,6 +213,55 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
                 </div>
               </div>
             </Card>
+            <input type="hidden" name="ef_present" value="1" />
+            <Card title="Cost & villa guests (like a normal event)">
+              <div><Lbl htmlFor="c-cost">Our cost per attendee (EGP, only seen here)</Lbl><input id="c-cost" name="cost" type="number" min={0} step="0.01" defaultValue={money(c.cost_cents)} className={Input} /></div>
+              {c.price_mode === 'fixed' && c.price_cents ? <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Profit per ticket: <b>EGP {((c.price_cents - (c.cost_cents ?? 0)) / 100).toLocaleString('en-US')}</b>{c.capacity ? <> · full house: <b>EGP {(((c.price_cents - (c.cost_cents ?? 0)) * c.capacity) / 100).toLocaleString('en-US')}</b></> : null}</p> : null}
+              <fieldset className="mt-4 rounded-xl border border-cocoa-200 p-3">
+                <legend className="px-1 text-sm font-semibold text-cocoa-800">Villa guests (staying at the hostel)</legend>
+                <div className="space-y-2 text-sm">
+                  <label className="flex items-start gap-2"><input type="radio" name="guestMode" value="none" defaultChecked={(c.guest_mode ?? 'none') === 'none'} className="mt-1" /> <span><b>No villa-guest option</b> · everyone pays the ticket price</span></label>
+                  <label className="flex items-start gap-2"><input type="radio" name="guestMode" value="fixed" defaultChecked={c.guest_mode === 'fixed'} className="mt-1" /> <span><b>A fixed price</b> for villa guests:</span></label>
+                  <div className="ps-6"><input name="guestPrice" type="number" min={0} step="0.01" placeholder="Price per villa guest (EGP)" defaultValue={money(c.guest_price_cents)} className={Input} /></div>
+                  <label className="flex items-start gap-2"><input type="radio" name="guestMode" value="percent" defaultChecked={c.guest_mode === 'percent'} className="mt-1" /> <span><b>A discount</b> off the ticket price, in % (fixed-price tickets):</span></label>
+                  <div className="ps-6"><input name="guestPct" type="number" min={1} max={100} step="1" placeholder="e.g. 30 (%)" defaultValue={c.guest_discount_pct ?? ''} className={Input} /></div>
+                  <label className="flex items-start gap-2"><input type="radio" name="guestMode" value="free" defaultChecked={c.guest_mode === 'free'} className="mt-1" /> <span><b>Free</b> for villa guests</span></label>
+                  <label className="flex items-start gap-2"><input type="radio" name="guestMode" value="pwyw" defaultChecked={c.guest_mode === 'pwyw'} className="mt-1" /> <span><b>Pay what you want</b> for villa guests</span></label>
+                </div>
+                <p className="mt-2 text-xs text-slate-500">The ticket form then shows «I’m staying at Villa Layla».</p>
+              </fieldset>
+            </Card>
+            <Card title="Dinner add-on">
+              <Lbl htmlFor="c-din">Dinner price per person (EGP), empty = no dinner add-on</Lbl>
+              <input id="c-din" name="dinner" type="number" min={1} step="0.01" defaultValue={money(c.dinner_cents)} className={Input} />
+              <p className="mt-1 text-xs text-slate-500">The guest ticks «Home-cooked dinner by the pool»: total = (ticket + dinner) × people. It follows the weekly menu (a day switched off there can’t be booked).</p>
+            </Card>
+            <Card title="Add another event the same day">
+              {others.length === 0 ? <p className="text-sm text-slate-500">No events yet.</p> : (
+                <div className="space-y-2 text-sm">
+                  <p className="text-xs text-slate-500">Ticked events that also happen on this collab’s date are offered on the ticket form; their seats are booked too.</p>
+                  {others.map((o: any) => (
+                    <label key={o.id} className="flex items-center gap-2"><input type="checkbox" name="addonEvents" value={o.id} defaultChecked={(c.addon_event_ids ?? []).includes(o.id)} /> {tr(o.title, 'en')} <span className="text-xs text-slate-500">· EGP {Number(o.price_cents) / 100}</span></label>
+                  ))}
+                </div>
+              )}
+            </Card>
+            <Card title="Choices on the ticket form (meals / ticket types)">
+              <OptionsEditor initial={(c.options ?? []) as any} />
+              <p className="mt-2 text-xs text-slate-500">The guest must pick one of the shown choices; it shows on the tickets list, the Excel and the e-mail.</p>
+            </Card>
+            <Card title="Meal shown on the page & what’s included">
+              <select name="menuKind" defaultValue={c.menu_kind ?? ''} className={Input}>
+                <option value="">Automatic (dinner menu when there is a dinner add-on)</option>
+                <option value="dinner">Weekly dinner menu</option>
+                <option value="breakfast">Weekly breakfast menu</option>
+                <option value="none">No menu</option>
+              </select>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div><Lbl htmlFor="c-inen">What’s included (English, one per line)</Lbl><textarea id="c-inen" name="includesEn" rows={4} defaultValue={(c.includes?.en ?? []).join('\n')} className={Input} /></div>
+                <div><Lbl htmlFor="c-inar">ما يتضمنه الحجز (عربي، سطر لكل بند)</Lbl><textarea id="c-inar" name="includesAr" rows={4} dir="rtl" defaultValue={(c.includes?.ar ?? []).join('\n')} className={Input} /></div>
+              </div>
+            </Card>
             <Card title="Where people get tickets">
               <div className="grid gap-2 text-sm">
                 <label className="flex items-start gap-2"><input type="radio" name="signupMode" value="here" className="mt-1" defaultChecked={(c.signup_mode ?? 'here') === 'here'} /> <span><b>On our page</b> · the ticket form below; the list is here in the dashboard</span></label>
@@ -260,7 +314,7 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
                       ? <div className="text-[11px] font-semibold text-emerald-700">Told on WhatsApp ✓</div>
                       : <div><a className="mt-1 inline-block rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white" target="_blank" rel="noopener" href={`https://wa.me/${String(r.phone).replace(/\D/g, '')}?text=${encodeURIComponent(c.cancel_message.replace(/\{name\}/g, String(r.full_name).split(/\s+/)[0]))}`}>Send cancellation</a>{String(r.cancel_notified ?? '').includes('email') && <span className="ms-1 text-[11px] text-slate-500">e-mailed ✓</span>}</div>)}
                   </td>
-                  <td className="tabular-nums">{r.people}</td>
+                  <td className="tabular-nums">{r.people}{r.option_key && <div className="text-[11px] text-slate-500">{(c.options ?? []).find((o) => o.key === r.option_key)?.en ?? r.option_key}</div>}{r.dinner && <div className="text-[11px] text-amber-700">+ dinner</div>}{r.is_hotel_guest && <div className="text-[11px] text-sky-700">villa guest</div>}</td>
                   {c.price_mode !== 'free' && <td className="text-xs">{ticketMoney(r, c as Collab)}</td>}
                   <td className="text-xs whitespace-nowrap">
                     {r.pay_method === 'instapay' ? (

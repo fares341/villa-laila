@@ -25,6 +25,7 @@ export async function POST(req: NextRequest) {
   let answers: Record<string, unknown> = {};
   let offer: unknown = undefined;
   let payMethod = 'cash';
+  let extra: { optionKey: string | null; isHotelGuest: boolean; dinner: boolean; addonEventId: string | null } = { optionKey: null, isHotelGuest: false, dinner: false, addonEventId: null };
   let proofUrl: string | null = null;
   let isHoneypot = false;
 
@@ -40,6 +41,7 @@ export async function POST(req: NextRequest) {
     note = f.get('note') ? String(f.get('note')) : null;
     payMethod = String(f.get('payMethod') || 'cash');
     offer = f.get('offer');
+    extra = { optionKey: String(f.get('optionKey') || '') || null, isHotelGuest: f.get('isHotelGuest') === '1', dinner: f.get('dinner') === '1', addonEventId: String(f.get('addonEventId') || '') || null };
 
     const rawAnswers = f.get('answers');
     if (typeof rawAnswers === 'string') {
@@ -72,13 +74,14 @@ export async function POST(req: NextRequest) {
     offer = b.offer;
     payMethod = String(b.payMethod || 'cash');
     proofUrl = b.proofUrl ? String(b.proofUrl) : null;
+    extra = { optionKey: b.optionKey ? String(b.optionKey) : null, isHotelGuest: !!b.isHotelGuest, dinner: !!b.dinner, addonEventId: b.addonEventId ? String(b.addonEventId) : null };
   }
 
   if (isHoneypot) return NextResponse.json({ ok: true });
 
   try {
     const { rsvp, collab, updated } = await addRsvp({
-      slug, fullName, phone, email, people, instagram, note, answers, offer, payMethod, proofUrl,
+      slug, fullName, phone, email, people, instagram, note, answers, offer, payMethod, proofUrl, ...extra,
     });
     siteBase().catch(() => '').then((base) => emailCollabRsvp(rsvp, collab, updated, base)).catch((e) => console.error('[collab mail]', e));
     import('@/services/admin-bot').then((m) => m.notifyCollabRsvp(rsvp, collab, updated)).catch((e) => console.error('[collab notify]', e));

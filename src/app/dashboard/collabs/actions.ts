@@ -41,6 +41,7 @@ export async function collabSaveAction(f: FormData) {
       priceMode: S(f, 'priceMode'), price: S(f, 'price'), signupMode: S(f, 'signupMode'), signupUrl: S(f, 'signupUrl'), waGroup: S(f, 'waGroup'), mapUrl: S(f, 'mapUrl'),
       payMethods, partnerInstapayAddress: S(f, 'partnerInstapayAddress'), partnerInstapayName: S(f, 'partnerInstapayName'), partnerInstapayPhone: S(f, 'partnerInstapayPhone'), partnerInstapayLink: S(f, 'partnerInstapayLink'),
       regularVideo: S(f, 'regularVideo'), removeRegularVideo: f.get('removeRegularVideo') === 'on',
+      eventFields: f.get('ef_present') ? { cost: S(f, 'cost'), guestMode: S(f, 'guestMode'), guestPrice: S(f, 'guestPrice'), guestPct: S(f, 'guestPct'), dinner: S(f, 'dinner'), addonEventIds: f.getAll('addonEvents').map(String), optionsJson: String(f.get('optionsJson') ?? '[]'), menuKind: S(f, 'menuKind'), includesAr: String(f.get('includesAr') ?? ''), includesEn: String(f.get('includesEn') ?? '') } : undefined,
       questions: Array.from({ length: 8 }, (_, i) => i).filter((i) => f.get(`q${i}_present`) != null && f.get(`q${i}_remove`) !== 'on').map((i) => ({
         id: S(f, `q${i}_id`), labelAr: S(f, `q${i}_labelAr`), labelEn: S(f, `q${i}_labelEn`), type: S(f, `q${i}_type`),
         optionsAr: String(f.get(`q${i}_optionsAr`) ?? ''), optionsEn: String(f.get(`q${i}_optionsEn`) ?? ''), required: f.get(`q${i}_required`) === 'on',

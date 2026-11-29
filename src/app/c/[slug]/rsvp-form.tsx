@@ -10,9 +10,20 @@ const ERR: Record<string, [string, string]> = {
   no_availability: ['Not enough places left for that many people.', 'مفيش أماكن كفاية للعدد ده.'],
   'bad_state:over': ['This event has already taken place.', 'الإيفنت ده خلص.'],
   rate_limit: ['Too many tries. Please wait a few minutes.', 'محاولات كتير. استنى دقايق وجرب تاني.'],
+  'invalid_input:option': ['Choose one of the options.', 'اختار واحد من الاختيارات.'],
+  'invalid_input:dinner_off': ['Dinner is not available on this day.', 'العشا مش متاح في اليوم ده.'],
+  'invalid_input:meal_off': ['That choice is not available on this day.', 'الاختيار ده مش متاح في اليوم ده.'],
+  'invalid_input:addon_date': ['That event does not run on this day.', 'الإيفنت ده مش موجود في اليوم ده.'],
+  'no_availability:addon': ['The other event is full for that many people.', 'الإيفنت التاني مفيهوش أماكن كفاية.'],
   'invalid_input:offer': ['Write how much you would like to pay per ticket (0 is fine).', 'اكتب المبلغ اللي حابب تدفعه للتذكرة (صفر عادي).'],
 };
 
+type Extras = {
+  options: { key: string; label: string; off: string | null }[];
+  guestMode: string; guestUnit: number | null;
+  dinnerCents: number | null; dinnerOff: boolean;
+  addons: { id: string; title: string; price: number; guest: number | null }[];
+};
 type Q = { id: string; label: { ar?: string; en?: string }; type: 'text' | 'choice' | 'multi'; options: { ar?: string; en?: string }[]; required: boolean };
 
 /** "I'm coming": name, phone, how many people; payment choice & receipt upload; then a thank-you with add-to-calendar and share. */
@@ -29,6 +40,7 @@ export function RsvpForm({
   priceCents = null,
   payMethods = ['cash'],
   partnerInstapay = {},
+  extras,
 }: {
   slug: string;
   ar: boolean;
@@ -42,11 +54,17 @@ export function RsvpForm({
   priceCents?: number | null;
   payMethods?: string[];
   partnerInstapay?: { address?: string; name?: string; phone?: string; link?: string };
+  extras?: Extras;
 }) {
   const L = (en: string, a: string) => (ar ? a : en);
   const tx = (x: { ar?: string; en?: string }) => (ar ? x.ar || x.en : x.en || x.ar) || '';
   const money = (c: number) => (ar ? `${(c / 100).toLocaleString('en-US')} ج.م` : `EGP ${(c / 100).toLocaleString('en-US')}`);
   const [people, setPeople] = useState(1);
+  const ex = extras ?? { options: [], guestMode: 'none', guestUnit: null, dinnerCents: null, dinnerOff: false, addons: [] };
+  const [opt, setOpt] = useState<string>(ex.options.find((o) => !o.off)?.key ?? '');
+  const [isGuest, setIsGuest] = useState(false);
+  const [dinner, setDinner] = useState(false);
+  const [addonId, setAddonId] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<null | { name: string; people: number; updated: boolean }>(null);
@@ -88,6 +106,10 @@ export function RsvpForm({
       f.set('people', String(people));
       f.set('payMethod', payMethod);
       f.set('answers', JSON.stringify(answers));
+      if (opt) f.set('optionKey', opt);
+      if (isGuest) f.set('isHotelGuest', '1');
+      if (dinner && ex.dinnerCents && !ex.dinnerOff) f.set('dinner', '1');
+      if (addonId) f.set('addonEventId', addonId);
 
       const r = await fetch('/api/collab/rsvp', {
         method: 'POST',
@@ -125,8 +147,14 @@ export function RsvpForm({
     );
   }
 
-  const isFree = priceMode === 'free';
-  const totalCents = priceMode === 'fixed' && priceCents ? priceCents * people : null;
+  const guestOn = ex.guestMode !== 'none';
+  const guestPwyw = isGuest && ex.guestMode === 'pwyw';
+  const addon = ex.addons.find((a) => a.id === addonId);
+  const dinnerEach = dinner && ex.dinnerCents && !ex.dinnerOff ? ex.dinnerCents : 0;
+  const addonEach = addon ? (isGuest && addon.guest != null ? addon.guest : addon.price) : 0;
+  const ticketEach = isGuest ? (guestPwyw ? null : ex.guestUnit ?? 0) : priceMode === 'fixed' && priceCents ? priceCents : priceMode === 'free' ? 0 : null;
+  const isFree = priceMode === 'free' && !dinnerEach && !addonEach;
+  const totalCents = ticketEach != null && (priceMode === 'fixed' || dinnerEach || addonEach || isGuest) ? (ticketEach + dinnerEach + addonEach) * people : null;
 
   return (
     <form className="evb" onSubmit={submit}>
@@ -152,11 +180,29 @@ export function RsvpForm({
           <button type="button" onClick={() => setPeople((p) => Math.min(maxPeople, p + 1))} disabled={people >= maxPeople} aria-label={L('More', 'أكتر')}>+</button>
         </div>
       </div>
-      {priceMode === 'pwyw' && (
+      {ex.options.length > 0 && (
+        <fieldset className="cbx-q">
+          <legend>{L('Choose', 'اختار')}</legend>
+          {ex.options.map((o) => (
+            <label key={o.key} className={`cbx-opt evb-opt ${o.off ? 'na' : ''}`}><input type="radio" name="_opt" value={o.key} checked={opt === o.key} disabled={!!o.off} onChange={() => setOpt(o.key)} /> <span>{o.label}</span>{o.off && <span className="evb-na">{L('Not available', 'مش متاح')}</span>}</label>
+          ))}
+        </fieldset>
+      )}
+      {guestOn && (
+        <label className="cbx-opt"><input type="checkbox" checked={isGuest} onChange={(e) => setIsGuest(e.target.checked)} /> <span>{L('I’m staying at Villa Layla', 'أنا نازل في فيلا ليلى')}
+          {ex.guestMode === 'free' ? L(' · free', ' · مجانًا') : ex.guestMode !== 'pwyw' && ex.guestUnit != null ? ` · ${money(ex.guestUnit)}` : L(' · pay what you want', ' · ادفع اللي تحبه')}</span></label>
+      )}
+      {ex.dinnerCents ? (
+        <label className={`cbx-opt evb-opt ${ex.dinnerOff ? 'na' : ''}`}><input type="checkbox" checked={dinner && !ex.dinnerOff} disabled={ex.dinnerOff} onChange={(e) => setDinner(e.target.checked)} /> <span>{L('Home-cooked dinner by the pool', 'عشا بيتي جنب البيسين')} · +{money(ex.dinnerCents)} {L('each', 'للفرد')}</span>{ex.dinnerOff && <span className="evb-na">{L('Not available on this day', 'مش متاح اليوم ده')}</span>}</label>
+      ) : null}
+      {ex.addons.map((a) => (
+        <label key={a.id} className="cbx-opt"><input type="checkbox" checked={addonId === a.id} onChange={(e) => setAddonId(e.target.checked ? a.id : '')} /> <span>{L('Add', 'ضيف')} {a.title}{(isGuest && a.guest != null ? a.guest : a.price) > 0 ? <> · +{money(isGuest && a.guest != null ? a.guest : a.price)} {L('each', 'للفرد')}</> : null}</span></label>
+      ))}
+      {(priceMode === 'pwyw' && !(isGuest && ex.guestMode !== 'pwyw')) || guestPwyw ? (
         <div className="evb-field"><label htmlFor="cb-offer">{L('How much would you like to pay per ticket? (EGP)', 'حابب تدفع كام للتذكرة؟ (جنيه)')}</label>
           <input id="cb-offer" name="offer" type="number" inputMode="decimal" min={0} step="any" required dir="ltr" placeholder={priceCents ? String(priceCents / 100) : '0'} />
           {priceCents ? <small className="evb-fine">{L(`Suggested: ${money(priceCents)}`, `المقترح: ${money(priceCents)}`)}</small> : null}</div>
-      )}
+      ) : null}
 
       {totalCents !== null ? (
         <p className="cbx-total">{L('Total amount', 'المبلغ الإجمالي')}: <b dir="ltr">{money(totalCents)}</b></p>
