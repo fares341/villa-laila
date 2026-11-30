@@ -6,6 +6,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { EventsSection, type EventCard } from './events-section';
+import { EventsBoard } from './events-board';
+import type { EventsBoard as EventsBoardData } from '@/services/events-board';
 import { GuestFilms, type GuestFilmsData } from './guest-films';
 
 export type LiveRoomStatusMap = Record<
@@ -27,6 +29,8 @@ export type ClaudeHomeProps = {
   view?: { cur: DisplayCurrency; fx: Fx };
   initialRates?: LiveRoomStatusMap;
   events?: EventCard[];
+  /** The events section under the banner (Daily Experiences + calendar). */
+  board?: EventsBoardData | null;
   /** From the dashboard (Website): day trips, guest films and room photos by room code. */
   tours?: { name: Loc; duration: Loc; tag: Loc; included: { ar?: string[]; en?: string[] }; excluded: Loc; image: string | null; page?: string | null }[] | null;
   films?: GuestFilmsData | null;
@@ -94,7 +98,7 @@ const icons = {
 
 const isVideo = (u: string | undefined) => !!u && /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(u);
 
-export function ClaudeHome({ lang = 'en', community = null, view, initialRates, events = [], tours: siteTours = null, films = null, roomPhotos = {}, slides = null }: ClaudeHomeProps) {
+export function ClaudeHome({ lang = 'en', community = null, view, initialRates, events = [], board = null, tours: siteTours = null, films = null, roomPhotos = {}, slides = null }: ClaudeHomeProps) {
   const router = useRouter();
   const isAr = lang === 'ar';
   const pv = view ?? { cur: 'USD' as DisplayCurrency, fx: FX_FALLBACK };
@@ -980,6 +984,9 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
         </div>
       </section>
 
+      {/* ================= EVENTS: Daily Experiences + Events Calendar (right under the banner) ================= */}
+      {board ? <EventsBoard lang={lang} board={board} community={community} /> : <EventsSection lang={lang} events={events} limit={6} community={community} />}
+
       {/* ================= SERVICES ================= */}
       <section className="sec band-light" id="svc-sec">
         <div className="wrap">
@@ -1016,8 +1023,6 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
         </div>
       </section>
 
-      {/* ================= EVENTS ================= */}
-      <EventsSection lang={lang} events={events} limit={6} community={community} />
 
       {/* ================= ROOMS & DORMS ================= */}
       <section className="sec band-white" id="stay">

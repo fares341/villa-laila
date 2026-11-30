@@ -147,6 +147,11 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
             <OptionsEditor initial={(e.options ?? []) as any} />
             <p className="mt-2 text-xs text-slate-500">The guest must pick one of the shown choices; it appears on the ticket, the booking list and the POS. Breakfast events: the 1st choice is «Breakfast 1» of the weekly menu and the 2nd is «Breakfast 2»; hiding one here also hides its photo card on the event page.</p>
           </Card>
+          <Card title="Where it shows on the website">
+            <input type="hidden" name="daily_present" value="1" />
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="daily" defaultChecked={e.daily ?? (e.recurrence === 'daily' || (e.recurrence === 'weekly' && (e.weekdays ?? []).length >= 5))} className="mt-1" />
+              <span><b>Daily Experiences</b> (the fixed row at the top, like Pool Day, Breakfast, Dinner)<span className="block text-xs text-slate-500">Off = it shows on the Events Calendar, on each of its dates.</span></span></label>
+          </Card>
           <Card title="Meal shown on the page">
             <select name="menuKind" defaultValue={e.menu_kind ?? ''} className={Input}>
               <option value="">Automatic (dinner menu when there is a dinner add-on or meal photos)</option>

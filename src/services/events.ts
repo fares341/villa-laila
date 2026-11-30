@@ -37,6 +37,8 @@ export type EventRow = Schedule & {
   addon_event_ids?: string[];
   /** Which weekly menu the page shows: dinner, breakfast, none; null = automatic. */
   menu_kind?: 'dinner' | 'breakfast' | 'none' | null;
+  /** Shown in «Daily Experiences» at the top of the events section (instead of on the calendar). */
+  daily?: boolean;
 };
 export type GuestMode = 'pwyw' | 'fixed' | 'free' | 'percent' | 'none';
 export const guestModeOf = (e: Pick<EventRow, 'guest_mode' | 'guest_price_cents'> & { guest_discount_pct?: number | null }): GuestMode =>
@@ -125,7 +127,7 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
 
 /** Every column except the image bytes. */
 export const EVENT_COLS = `id, slug, title, summary, description, includes, image, price_cents, guest_price_cents, deposit_cents, dinner_cents, currency, start_time, end_time, recurrence, weekdays,
-  once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload`;
+  once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily`;
 
 const HELD = `(status IN ('paid','pending_verification','pay_on_site') OR (status='awaiting_payment' AND (hold_expires_at IS NULL OR hold_expires_at > now())))`;
 
@@ -406,7 +408,7 @@ export async function moveEvent(id: string, dir: 'up' | 'down' | 'top' | 'bottom
 }
 
 /** Villa-guest pricing, same-day add-on events and the menu shown on the page. */
-export async function setEventExtras(eventId: string, v: { guestMode: string; addonEventIds: string[]; menuKind: string; guestPct?: string; addressAr?: string; addressEn?: string; mapUrl?: string; waGroup?: string }, actor: string) {
+export async function setEventExtras(eventId: string, v: { guestMode: string; addonEventIds: string[]; menuKind: string; daily?: boolean; guestPct?: string; addressAr?: string; addressEn?: string; mapUrl?: string; waGroup?: string }, actor: string) {
   const mode = ['pwyw', 'fixed', 'free', 'percent', 'none'].includes(v.guestMode) ? v.guestMode : 'pwyw';
   const pct = Math.round(Number(String(v.guestPct ?? '').replace(/[^\d.]/g, '')));
   if (mode === 'percent' && !(pct >= 1 && pct <= 100)) throw new BookingError('INVALID_INPUT', 'Write the discount for villa guests (1–100 %)');
@@ -427,6 +429,7 @@ export async function setEventExtras(eventId: string, v: { guestMode: string; ad
   const ids = [...new Set(v.addonEventIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x) && x !== eventId))].slice(0, 6);
   const menu = ['dinner', 'breakfast', 'none'].includes(v.menuKind) ? v.menuKind : null;
   await q(`UPDATE events SET guest_mode=$2, addon_event_ids=$3::uuid[], menu_kind=$4, updated_at=now() WHERE id=$1`, [eventId, mode, ids, menu]);
+  if (v.daily !== undefined) await q(`UPDATE events SET daily=$2 WHERE id=$1`, [eventId, v.daily]);
   await audit(actor, 'event.extras', 'event', eventId, { mode, addons: ids.length, menu });
 }
 

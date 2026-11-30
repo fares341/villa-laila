@@ -2,10 +2,8 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { isSiteLang } from '@/i18n/site';
 import { ClaudeHeader, ClaudeFooter, ClaudeFabs, ClaudeBottomBar } from '@/components/claude-shell';
-import { EventsSection } from '@/components/events-section';
-import { listPublicEvents } from '@/services/events';
-import { toEventCard, withCollabs } from '@/services/event-view';
-import { visitorPriceView } from '@/services/visitor-currency';
+import { EventsBoard } from '@/components/events-board';
+import { eventsBoard } from '@/services/events-board';
 import { communityLink } from '@/services/settings';
 
 export const dynamic = 'force-dynamic';
@@ -20,15 +18,14 @@ export default async function EventsPage({ params }: { params: Promise<{ lang: s
   const { lang } = await params;
   if (!isSiteLang(lang)) notFound();
   const ar = lang === 'ar';
-  const view = await visitorPriceView();
-  const events = await withCollabs((await listPublicEvents()).map((e) => toEventCard(e, lang, view)), lang);
+  const board = await eventsBoard(lang);
   const community = await communityLink();
   const wa = `https://wa.me/201040551515?text=${encodeURIComponent(ar ? 'عايز أعرف الفعاليات الجاية في فيلا ليلى' : 'What events are coming up at Villa Layla?')}`;
   return (
     <div className="vl-page min-h-screen flex flex-col bg-[#FBF7F1] text-[#2F2925]">
       <ClaudeHeader lang={lang} />
       <main id="main" className="flex-1 evl-main">
-        {events.length ? <EventsSection lang={lang} events={events} heading="h1" community={community} /> : (
+        {board.daily.length || board.items.length ? <EventsBoard lang={lang} board={board} heading="h1" community={community} /> : (
           <section className="sec band-white">
             <div className="wrap evl-empty">
               <span className="kicker">{ar ? 'فعاليات فيلا ليلى' : 'Events at Villa Layla'}</span>

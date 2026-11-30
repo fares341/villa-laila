@@ -1,0 +1,48 @@
+import { todayLocal } from '@/lib/dates';
+import { scheduleLabel, timeLabel, dateLabel, upcomingDates } from '@/lib/event-dates';
+import { tr, listPublicEvents, type PublicEvent } from './events';
+import { collabCards } from './event-view';
+
+export type DailyIcon = 'pool' | 'breakfast' | 'dinner' | 'star';
+export type DailyCard = { slug: string; title: string; image: string | null; schedule: string; time: string; href: string; icon: DailyIcon };
+/** One event on one date of the calendar. kind: a one-off event, a repeating one, or a collab. */
+export type CalItem = { date: string; title: string; time: string; image: string | null; href: string; kind: 'event' | 'weekly' | 'collab'; partner?: string; soldOut?: boolean };
+export type EventsBoard = { daily: DailyCard[]; items: CalItem[]; today: string };
+
+const isDaily = (e: PublicEvent) => e.daily ?? (e.recurrence === 'daily' || (e.recurrence === 'weekly' && (e.weekdays ?? []).length >= 5));
+const iconOf = (e: PublicEvent): DailyIcon => {
+  const s = `${e.slug} ${e.title?.en ?? ''} ${e.title?.ar ?? ''}`.toLowerCase();
+  // Meals first: «Poolside breakfast» is a breakfast.
+  if (/breakfast|brunch|فطار|فطور/.test(s) || e.menu_kind === 'breakfast') return 'breakfast';
+  if (/dinner|عشا|عشاء/.test(s) || e.menu_kind === 'dinner') return 'dinner';
+  if (/pool|swim|مسبح|بيسين|حمام سباحة/.test(s)) return 'pool';
+  return 'star';
+};
+
+/**
+ * The events section: «Daily Experiences» (events marked daily, in the dashboard order) and the «Events Calendar»
+ * (every other event on each of its dates for the next four months, and the collab events on their day).
+ */
+export async function eventsBoard(lang: string): Promise<EventsBoard> {
+  const today = todayLocal();
+  const events = await listPublicEvents();
+  const daily: DailyCard[] = [];
+  const items: CalItem[] = [];
+  for (const e of events) {
+    const title = tr(e.title, lang);
+    const time = `${timeLabel(e.start_time, lang)} – ${timeLabel(e.end_time, lang)}`;
+    if (isDaily(e)) {
+      daily.push({ slug: e.slug, title, image: e.image, schedule: scheduleLabel(e, lang, (d) => dateLabel(d, lang)), time, href: `/${lang}/events/${e.slug}`, icon: iconOf(e) });
+      continue;
+    }
+    for (const d of upcomingDates(e, 120, new Date(), 122)) {
+      items.push({ date: d, title, time, image: e.image, href: `/${lang}/events/${e.slug}?date=${d}#book`, kind: e.recurrence === 'once' ? 'event' : 'weekly', soldOut: d === e.nextDate ? false : undefined });
+    }
+  }
+  for (const { card, date } of await collabCards(lang).catch(() => [])) {
+    if (!date) continue;
+    items.push({ date, title: card.title, time: card.time, image: card.image, href: card.href ?? '#', kind: 'collab', partner: card.partner, soldOut: card.soldOut });
+  }
+  items.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  return { daily, items, today };
+}
