@@ -29,6 +29,10 @@ export type EventRow = Schedule & {
   /** Villa guests: pay what they want (pwyw), a fixed price (guest_price_cents), free, a % off (guest_discount_pct), or no villa-guest option (none). */
   guest_mode?: GuestMode;
   guest_discount_pct?: number | null;
+  community_name?: string | null;
+  community_mode?: GuestMode;
+  community_price_cents?: number | null;
+  community_discount_pct?: number | null;
   /** Written address and map link of this event (empty = the villa's own). */
   address?: { ar?: string; en?: string } | null;
   map_url?: string | null;
@@ -45,6 +49,12 @@ export const guestModeOf = (e: Pick<EventRow, 'guest_mode' | 'guest_price_cents'
   e.guest_mode === 'none' ? 'none' : e.guest_mode === 'free' ? 'free'
     : e.guest_mode === 'percent' && e.guest_discount_pct != null && e.guest_discount_pct > 0 ? 'percent'
     : e.guest_mode === 'fixed' && e.guest_price_cents != null ? 'fixed' : 'pwyw';
+
+export const communityModeOf = (e: Pick<EventRow, 'community_mode' | 'community_price_cents'> & { community_discount_pct?: number | null }): GuestMode =>
+  e.community_mode === 'none' ? 'none' : e.community_mode === 'free' ? 'free'
+    : e.community_mode === 'percent' && e.community_discount_pct != null && e.community_discount_pct > 0 ? 'percent'
+    : e.community_mode === 'fixed' && e.community_price_cents != null ? 'fixed' : (e.community_mode === 'pwyw' ? 'pwyw' : 'none');
+
 /**
  * What one villa guest pays per ticket: free → 0, a % off → the visitor price less that %, fixed → the guest price.
  * null = they write the amount themselves (pay what you want) or there is no guest option.
@@ -54,6 +64,15 @@ export function guestUnitCents(e: Pick<EventRow, 'guest_mode' | 'guest_price_cen
   if (m === 'free') return 0;
   if (m === 'fixed') return Number(e.guest_price_cents);
   if (m === 'percent') return Math.max(0, Math.round((Number(e.price_cents) * (100 - Math.min(100, Number(e.guest_discount_pct)))) / 100));
+  return null;
+}
+
+/** What one community member pays per ticket. */
+export function communityUnitCents(e: Pick<EventRow, 'community_mode' | 'community_price_cents' | 'price_cents'> & { community_discount_pct?: number | null }): number | null {
+  const m = communityModeOf(e);
+  if (m === 'free') return 0;
+  if (m === 'fixed') return e.community_price_cents == null ? null : Number(e.community_price_cents);
+  if (m === 'percent') return Math.max(0, Math.round((Number(e.price_cents) * (100 - Math.min(100, Number(e.community_discount_pct)))) / 100));
   return null;
 }
 
@@ -127,7 +146,7 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
 
 /** Every column except the image bytes. */
 export const EVENT_COLS = `id, slug, title, summary, description, includes, image, price_cents, guest_price_cents, deposit_cents, dinner_cents, currency, start_time, end_time, recurrence, weekdays,
-  once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily`;
+  once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily`;
 
 const HELD = `(status IN ('paid','pending_verification','pay_on_site') OR (status='awaiting_payment' AND (hold_expires_at IS NULL OR hold_expires_at > now())))`;
 
@@ -150,7 +169,7 @@ export async function seatsLeft(ev: PublicEvent): Promise<Record<string, number 
 
 export type EventBookingInput = {
   slug: string; date: string; quantity: number; optionKey?: string | null;
-  isHotelGuest?: boolean; stayReference?: string | null; pwywOfferCents?: number | null;
+  isHotelGuest?: boolean; isCommunityGuest?: boolean; stayReference?: string | null; pwywOfferCents?: number | null;
   /** Name and phone of each person after the first (the booker). */
   attendees?: { name: string; phone: string }[];
   /** The website asks a name and phone for every person after the first. */
@@ -175,8 +194,9 @@ export async function createEventBooking(input: EventBookingInput) {
     const ev = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE slug=$1 AND active`, [input.slug])).rows[0] as EventRow | undefined;
     if (!ev) throw new BookingError('NOT_FOUND', 'event');
     if (!isBookableDate(ev, input.date)) throw new BookingError('INVALID_DATES');
-    // Only hostel guests may pay at the villa; everyone else pays by InstaPay (see methodsFor).
-    if (!methodsFor(liveMethods(ev, wallets), !!input.isHotelGuest).includes(input.payMethod)) throw new BookingError('INVALID_INPUT', 'pay_method');
+    // Only hostel guests or community guests may pay at the villa; everyone else pays by InstaPay (see methodsFor).
+    const isSpecial = !!input.isHotelGuest || !!input.isCommunityGuest;
+    if (!methodsFor(liveMethods(ev, wallets), isSpecial).includes(input.payMethod)) throw new BookingError('INVALID_INPUT', 'pay_method');
 
     let optionKey: string | null = null;
     const shown = visibleOptions(ev);
@@ -191,17 +211,22 @@ export async function createEventBooking(input: EventBookingInput) {
     const mode = guestModeOf(ev);
     let unit = ev.price_cents;
     let isGuest = false;
+    let isCommunity = false;
     let stayRef: string | null = null;
     // No booking reference needed for now: the guest just ticks it and leaves name and phone; reception checks at the villa.
     if (input.isHotelGuest && mode !== 'none') {
       stayRef = (input.stayReference || '').trim().toUpperCase().slice(0, 20) || null;
       unit = guestUnitCents(ev) ?? 0;
       isGuest = true;
+    } else if (input.isCommunityGuest && ev.community_mode && ev.community_mode !== 'none' && ev.community_name) {
+      unit = communityUnitCents(ev) ?? 0;
+      isCommunity = true;
     }
     // What the guest says they will pay for the tickets (a note for reception; the money is taken on the POS).
-    const offer = isGuest && mode === 'pwyw' && input.pwywOfferCents != null && Number.isFinite(input.pwywOfferCents) ? Math.max(0, Math.round(input.pwywOfferCents)) : null;
+    const isPwyw = (isGuest && mode === 'pwyw') || (isCommunity && ev.community_mode === 'pwyw');
+    const offer = isPwyw && input.pwywOfferCents != null && Number.isFinite(input.pwywOfferCents) ? Math.max(0, Math.round(input.pwywOfferCents)) : null;
     if (offer != null && offer > 100_000_00) throw new BookingError('INVALID_INPUT', 'pwyw');
-    if (isGuest && mode === 'pwyw' && offer == null) throw new BookingError('INVALID_INPUT', 'pwyw');
+    if (isPwyw && offer == null) throw new BookingError('INVALID_INPUT', 'pwyw');
 
     // Every person after the first: name and phone (the booker is person 1).
     const attendees = (input.attendees ?? []).slice(0, qty - 1).map((a) => ({ name: String(a.name ?? '').trim().slice(0, 80), phone: String(a.phone ?? '').trim().slice(0, 30) }));
@@ -237,9 +262,9 @@ export async function createEventBooking(input: EventBookingInput) {
       if (slot != null && st[dayKey(input.date, 'breakfast', slot)]) throw new BookingError('INVALID_INPUT', 'meal_off');
     }
     const total = (unit + dinnerEach + addonEach) * qty;
-    const status = input.payMethod === 'cash' || total === 0 || isGuest ? 'pay_on_site' : 'awaiting_payment';
+    const status = input.payMethod === 'cash' || total === 0 || isGuest || isCommunity ? 'pay_on_site' : 'awaiting_payment';
     // Deposit events: InstaPay / Vodafone Cash ask only the deposit now; the rest is paid at the villa (POS).
-    const deposit = !isGuest && ev.deposit_cents && (input.payMethod === 'instapay' || input.payMethod === 'vodafone_cash') ? Math.min(total, Number(ev.deposit_cents) * qty) : null;
+    const deposit = !isGuest && !isCommunity && ev.deposit_cents && (input.payMethod === 'instapay' || input.payMethod === 'vodafone_cash') ? Math.min(total, Number(ev.deposit_cents) * qty) : null;
     const holdMin = status === 'awaiting_payment' ? HOLD_MIN[input.payMethod] : null;
     let code = makeTicketCode();
     for (let i = 0; i < 5; i++) {
@@ -248,11 +273,11 @@ export async function createEventBooking(input: EventBookingInput) {
       code = makeTicketCode();
     }
     const row = (await c.query(
-      `INSERT INTO event_bookings(ticket_code,event_id,event_date,quantity,option_key,is_hotel_guest,stay_reference,full_name,email,phone,language,
+      `INSERT INTO event_bookings(ticket_code,event_id,event_date,quantity,option_key,is_hotel_guest,is_community_guest,stay_reference,full_name,email,phone,language,
          unit_price_cents,total_cents,currency,pay_method,status,hold_expires_at,deposit_cents,dinner,dinner_cents,pwyw_offer_cents,attendees,addon_event_id,addon_cents)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, CASE WHEN $17::int IS NULL THEN NULL ELSE now() + make_interval(mins => $17::int) END, $18, $19, $20, $21, $22, $23, $24)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, CASE WHEN $18::int IS NULL THEN NULL ELSE now() + make_interval(mins => $18::int) END, $19, $20, $21, $22, $23, $24, $25)
        RETURNING *`,
-      [code, ev.id, input.date, qty, optionKey, isGuest, stayRef, input.fullName.trim(), input.email.trim(), input.phone?.trim() || null, input.language,
+      [code, ev.id, input.date, qty, optionKey, isGuest, isCommunity, stayRef, input.fullName.trim(), input.email.trim(), input.phone?.trim() || null, input.language,
         unit, total, ev.currency, input.payMethod, status, holdMin, deposit, dinnerEach > 0, dinnerEach, offer,
         attendees.length ? JSON.stringify(attendees) : null, addon?.id ?? null, addon ? addonEach : null])).rows[0];
     await audit('website', 'event_booking.create', 'event_booking', row.id, { code, slug: ev.slug, date: input.date, qty, total, method: input.payMethod, dinner: dinnerEach > 0 }, c as unknown as Q);
@@ -408,10 +433,22 @@ export async function moveEvent(id: string, dir: 'up' | 'down' | 'top' | 'bottom
 }
 
 /** Villa-guest pricing, same-day add-on events and the menu shown on the page. */
-export async function setEventExtras(eventId: string, v: { guestMode: string; addonEventIds: string[]; menuKind: string; daily?: boolean; guestPct?: string; addressAr?: string; addressEn?: string; mapUrl?: string; waGroup?: string }, actor: string) {
+export async function setEventExtras(eventId: string, v: {
+  guestMode: string; addonEventIds: string[]; menuKind: string; daily?: boolean; guestPct?: string;
+  communityName?: string; communityMode?: string; communityPrice?: string; communityPct?: string;
+  addressAr?: string; addressEn?: string; mapUrl?: string; waGroup?: string;
+}, actor: string) {
   const mode = ['pwyw', 'fixed', 'free', 'percent', 'none'].includes(v.guestMode) ? v.guestMode : 'pwyw';
   const pct = Math.round(Number(String(v.guestPct ?? '').replace(/[^\d.]/g, '')));
   if (mode === 'percent' && !(pct >= 1 && pct <= 100)) throw new BookingError('INVALID_INPUT', 'Write the discount for villa guests (1–100 %)');
+
+  const cName = String(v.communityName ?? '').trim().slice(0, 100) || null;
+  const cMode = ['pwyw', 'fixed', 'free', 'percent', 'none'].includes(v.communityMode ?? '') ? v.communityMode : 'none';
+  const cPrice = v.communityPrice != null && String(v.communityPrice).trim() !== '' ? Math.round(Number(String(v.communityPrice).replace(/[^\d.]/g, '')) * 100) : null;
+  const cPct = v.communityPct ? Math.round(Number(String(v.communityPct).replace(/[^\d.]/g, ''))) : null;
+  if (cMode === 'percent' && !(cPct != null && cPct >= 1 && cPct <= 100)) throw new BookingError('INVALID_INPUT', 'Write the discount for community (1–100 %)');
+  if (cMode === 'fixed' && cPrice == null) throw new BookingError('INVALID_INPUT', 'Write the price community members pay');
+
   let map = String(v.mapUrl ?? '').trim();
   if (map && !/^https?:\/\/\S+$/i.test(map)) throw new BookingError('INVALID_INPUT', 'The map link must start with https://');
   // A short Google Maps link (maps.app.goo.gl) is saved as the full link, which has the pin for the page's map.
@@ -428,7 +465,10 @@ export async function setEventExtras(eventId: string, v: { guestMode: string; ad
   }
   const ids = [...new Set(v.addonEventIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x) && x !== eventId))].slice(0, 6);
   const menu = ['dinner', 'breakfast', 'none'].includes(v.menuKind) ? v.menuKind : null;
-  await q(`UPDATE events SET guest_mode=$2, addon_event_ids=$3::uuid[], menu_kind=$4, updated_at=now() WHERE id=$1`, [eventId, mode, ids, menu]);
+  await q(`UPDATE events SET guest_mode=$2, addon_event_ids=$3::uuid[], menu_kind=$4,
+    community_name=$5, community_mode=$6, community_price_cents=$7, community_discount_pct=$8,
+    updated_at=now() WHERE id=$1`,
+    [eventId, mode, ids, menu, cName, cMode, cMode === 'fixed' ? cPrice : null, cMode === 'percent' ? cPct : null]);
   if (v.daily !== undefined) await q(`UPDATE events SET daily=$2 WHERE id=$1`, [eventId, v.daily]);
   await audit(actor, 'event.extras', 'event', eventId, { mode, addons: ids.length, menu });
 }

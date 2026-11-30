@@ -34,6 +34,7 @@ export type Collab = {
   partners: CoPartner[];
   // Same options as a normal event.
   cost_cents: number | null; guest_mode: 'none' | 'free' | 'pwyw' | 'fixed' | 'percent'; guest_price_cents: number | null; guest_discount_pct: number | null;
+  community_name: string | null; community_mode: 'none' | 'free' | 'pwyw' | 'fixed' | 'percent'; community_price_cents: number | null; community_discount_pct: number | null;
   dinner_cents: number | null; addon_event_ids: string[]; options: { key: string; en: string; ar: string; hidden?: boolean }[]; menu_kind: 'dinner' | 'breakfast' | 'none' | null;
   includes: { ar?: string[]; en?: string[] };
   created_at: string; updated_at: string;
@@ -41,7 +42,7 @@ export type Collab = {
 
 const COLS = `id, slug, active, partner_name, partner_logo, partner_link, title, description, event_date::text event_date, start_time, end_time, place, price_note,
   capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cancelled_at, cancel_message, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video, partners,
-  cost_cents, guest_mode, guest_price_cents, guest_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes, created_at, updated_at`;
+  cost_cents, guest_mode, guest_price_cents, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes, created_at, updated_at`;
 const clean = (s: unknown, max: number) => String(s ?? '').trim().slice(0, max);
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'collab';
 const MAX_IMG = 12 * 1024 * 1024;
@@ -98,7 +99,11 @@ export type CollabInput = {
   /** Other partners, in order. A row without a name is dropped; `logo` is a new upload, `keepLogo` the one it had. */
   morePartners?: { name: string; link?: string; logo?: Upload | null; keepLogo?: string | null }[];
   // Same options as a normal event (absent = left as they are).
-  eventFields?: { cost?: string; guestMode?: string; guestPrice?: string; guestPct?: string; dinner?: string; addonEventIds?: string[]; optionsJson?: string; menuKind?: string; includesAr?: string; includesEn?: string };
+  eventFields?: {
+    cost?: string; guestMode?: string; guestPrice?: string; guestPct?: string; dinner?: string;
+    communityName?: string; communityMode?: string; communityPrice?: string; communityPct?: string;
+    addonEventIds?: string[]; optionsJson?: string; menuKind?: string; includesAr?: string; includesEn?: string;
+  };
 };
 
 const points = (s: unknown) => String(s ?? '').split(/\r?\n/).map((x) => x.trim().replace(/^[-•*·]\s*/, '').slice(0, 160)).filter(Boolean).slice(0, 6).join('\n');
@@ -226,7 +231,7 @@ export type RsvpInput = {
   slug: string; fullName: string; phone: string; email?: string | null; people: number;
   instagram?: string | null; note?: string | null; answers?: Record<string, unknown>;
   offer?: unknown; payMethod?: string | null; proofUrl?: string | null;
-  optionKey?: string | null; isHotelGuest?: boolean; dinner?: boolean; addonEventId?: string | null;
+  optionKey?: string | null; isHotelGuest?: boolean; isCommunityGuest?: boolean; dinner?: boolean; addonEventId?: string | null;
 };
 
 export async function addRsvp(v: RsvpInput) {
@@ -266,12 +271,17 @@ export async function addRsvp(v: RsvpInput) {
       if (String(v.offer ?? '').trim() === '' || !(n >= 0) || n > 100000) throw new BookingError('INVALID_INPUT', 'offer');
       offer = Math.round(n * 100);
     }
-    // Same options as a normal event: booking choice, villa-guest price, dinner add-on, another event the same day.
+    // Same options as a normal event: booking choice, villa-guest price, community price, dinner add-on, another event the same day.
     const opts = (ev.options ?? []).filter((o) => !o.hidden);
     let optionKey: string | null = null;
     if (opts.length) { const o = opts.find((x) => x.key === v.optionKey); if (!o) throw new BookingError('INVALID_INPUT', 'option'); optionKey = o.key; }
     const isGuest = !!v.isHotelGuest && (ev.guest_mode ?? 'none') !== 'none';
+    const isCommunity = !isGuest && !!v.isCommunityGuest && (ev.community_mode ?? 'none') !== 'none' && !!ev.community_name;
     if (isGuest && ev.guest_mode === 'pwyw') {
+      const n = Number(String(v.offer ?? '').replace(/[^\d.]/g, ''));
+      if (String(v.offer ?? '').trim() === '' || !(n >= 0) || n > 100000) throw new BookingError('INVALID_INPUT', 'offer');
+      offer = Math.round(n * 100);
+    } else if (isCommunity && ev.community_mode === 'pwyw') {
       const n = Number(String(v.offer ?? '').replace(/[^\d.]/g, ''));
       if (String(v.offer ?? '').trim() === '' || !(n >= 0) || n > 100000) throw new BookingError('INVALID_INPUT', 'offer');
       offer = Math.round(n * 100);
@@ -296,8 +306,9 @@ export async function addRsvp(v: RsvpInput) {
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['ev:' + addon.id + ':' + day]);
       if (addon.capacity != null && (await seatsTaken(c as any, addon.id, day)) + people > addon.capacity) throw new BookingError('NO_AVAILABILITY', 'addon');
     }
-    // Ticket price per person: villa-guest price, what they offered (pay what you want), or the fixed price.
+    // Ticket price per person: villa-guest price, community price, what they offered (pay what you want), or the fixed price.
     const unit = isGuest ? (ev.guest_mode === 'pwyw' ? offer ?? 0 : collabGuestUnit(ev) ?? 0)
+      : isCommunity ? (ev.community_mode === 'pwyw' ? offer ?? 0 : collabCommunityUnit(ev) ?? 0)
       : ev.price_mode === 'fixed' ? ev.price_cents ?? 0 : ev.price_mode === 'pwyw' ? offer ?? 0 : 0;
     const total = (unit + dinnerEach + addonEach) * people;
     const payMethod = clean(v.payMethod, 30) || 'cash';
@@ -316,12 +327,12 @@ export async function addRsvp(v: RsvpInput) {
         [code, addon.id, day, people, isGuest, name, v.email ? clean(v.email, 120) : '', phone, addonEach, addonEach * people, addon.currency || 'EGP', `With collab: ${ev.title.en || ev.title.ar || ev.partner_name}`])).rows[0].id;
     }
     const vals = [name, phone, v.email ? clean(v.email, 120) : null, people, v.instagram ? clean(v.instagram, 60).replace(/^@/, '') : null, v.note ? clean(v.note, 300) : null, JSON.stringify(answers), offer, payMethod, proofUrl, payStatus,
-      optionKey, isGuest, dinnerEach > 0, dinnerEach || null, addon?.id ?? null, addonBookingId, total];
+      optionKey, isGuest, dinnerEach > 0, dinnerEach || null, addon?.id ?? null, addonBookingId, total, isCommunity];
     const row = prev
       ? (await c.query(`UPDATE collab_rsvps SET full_name=$2, phone=$3, email=$4, people=$5, instagram=$6, note=$7, answers=$8, offer_cents=$9, pay_method=$10, proof_url=$11, pay_status=$12,
-          option_key=$13, is_hotel_guest=$14, dinner=$15, dinner_cents=$16, addon_event_id=$17, addon_booking_id=$18, total_cents=$19 WHERE id=$1 RETURNING *`, [prev.id, ...vals])).rows[0]
+          option_key=$13, is_hotel_guest=$14, dinner=$15, dinner_cents=$16, addon_event_id=$17, addon_booking_id=$18, total_cents=$19, is_community_guest=$20 WHERE id=$1 RETURNING *`, [prev.id, ...vals])).rows[0]
       : (await c.query(`INSERT INTO collab_rsvps(collab_id, full_name, phone, email, people, instagram, note, answers, offer_cents, pay_method, proof_url, pay_status,
-          option_key, is_hotel_guest, dinner, dinner_cents, addon_event_id, addon_booking_id, total_cents) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`, [ev.id, ...vals])).rows[0];
+          option_key, is_hotel_guest, dinner, dinner_cents, addon_event_id, addon_booking_id, total_cents, is_community_guest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`, [ev.id, ...vals])).rows[0];
     return { rsvp: row, collab: ev, updated: !!prev };
   });
 }
@@ -344,7 +355,7 @@ export async function setRsvp(id: string, op: 'cancel' | 'restore' | 'checkin' |
 export const answerText = (r: any, qn: CollabQuestion) => { const a = r.answers?.[qn.id]; return Array.isArray(a) ? a.join(', ') : String(a ?? ''); };
 /** What the ticket costs: fixed price × tickets, or what the guest offered per ticket (pay what you want). */
 export const ticketMoney = (r: any, c: Pick<Collab, 'price_mode' | 'price_cents'>) =>
-  r.total_cents != null && (r.total_cents > 0 || r.dinner || r.addon_event_id || r.is_hotel_guest) ? `EGP ${r.total_cents / 100}${r.is_hotel_guest ? ' (villa guest)' : ''}${r.dinner ? ' · with dinner' : ''}${r.addon_event_id ? ' · + same-day event' : ''}` :
+  r.total_cents != null && (r.total_cents > 0 || r.dinner || r.addon_event_id || r.is_hotel_guest || r.is_community_guest) ? `EGP ${r.total_cents / 100}${r.is_hotel_guest ? ' (villa guest)' : r.is_community_guest ? ' (community)' : ''}${r.dinner ? ' · with dinner' : ''}${r.addon_event_id ? ' · + same-day event' : ''}` :
   c.price_mode === 'fixed' && c.price_cents ? `EGP ${(c.price_cents * Number(r.people)) / 100}` : c.price_mode === 'pwyw' && r.offer_cents != null ? `EGP ${(r.offer_cents * Number(r.people)) / 100} (${r.offer_cents / 100} each, own choice)` : c.price_mode === 'free' ? 'Free' : '';
 
 export const csvOf = (rows: any[], c?: Collab) => {
@@ -398,10 +409,10 @@ export async function cloneCollab(id: string, date: string | null, actor: string
   if ((await q('SELECT 1 FROM collabs WHERE slug=$1', [slug])).length) slug = `${base}-${Date.now().toString(36).slice(-4)}`;
   const nid = (await q<any>(`INSERT INTO collabs(slug, active, partner_name, partner_logo, partner_link, title, description, event_date, start_time, end_time, place, price_note,
       capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video, partners,
-      cost_cents, guest_mode, guest_price_cents, guest_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes)
+      cost_cents, guest_mode, guest_price_cents, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes)
     SELECT $2, false, partner_name, partner_logo, partner_link, title, description, $3::date, start_time, end_time, place, price_note,
       capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video, partners,
-      cost_cents, guest_mode, guest_price_cents, guest_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes FROM collabs WHERE id=$1 RETURNING id`, [id, slug, d]))[0].id;
+      cost_cents, guest_mode, guest_price_cents, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes FROM collabs WHERE id=$1 RETURNING id`, [id, slug, d]))[0].id;
   await audit(actor, 'collab.clone', 'collab', nid, { from: id, date: d });
   return nid;
 }
@@ -552,6 +563,14 @@ async function saveCollabEventFields(id: string, f: NonNullable<CollabInput['eve
   const pct = f.guestPct ? Math.round(Number(f.guestPct)) : null;
   if (mode === 'percent' && !(pct != null && pct >= 1 && pct <= 100)) throw new BookingError('INVALID_INPUT', 'The villa-guest discount must be 1–100 %');
   if (mode === 'fixed' && gPrice == null) throw new BookingError('INVALID_INPUT', 'Write the villa-guest price');
+
+  const cName = clean(f.communityName, 100) || null;
+  const cMode = ['free', 'pwyw', 'fixed', 'percent'].includes(String(f.communityMode)) ? String(f.communityMode) : 'none';
+  const cPrice = egp(f.communityPrice);
+  const cPct = f.communityPct ? Math.round(Number(f.communityPct)) : null;
+  if (cMode === 'percent' && !(cPct != null && cPct >= 1 && cPct <= 100)) throw new BookingError('INVALID_INPUT', 'The community discount must be 1–100 %');
+  if (cMode === 'fixed' && cPrice == null) throw new BookingError('INVALID_INPUT', 'Write the price for community members');
+
   // Booking choices: keep each choice's key when its name stays the same (old tickets still match).
   let raw: any[] = [];
   try { raw = JSON.parse(f.optionsJson || '[]'); } catch { throw new BookingError('INVALID_INPUT', 'Could not read the booking choices'); }
@@ -570,8 +589,10 @@ async function saveCollabEventFields(id: string, f: NonNullable<CollabInput['eve
   const addons = ids.length ? (await q<{ id: string }>(`SELECT id FROM events WHERE id = ANY($1::uuid[])`, [ids])).map((r) => r.id) : [];
   const menu = ['dinner', 'breakfast', 'none'].includes(String(f.menuKind)) ? f.menuKind : null;
   const lines = (s?: string) => String(s ?? '').split(/\r?\n/).map((x) => clean(x, 160)).filter(Boolean).slice(0, 12);
-  await q(`UPDATE collabs SET cost_cents=$2, guest_mode=$3, guest_price_cents=$4, guest_discount_pct=$5, dinner_cents=$6, addon_event_ids=$7, options=$8, menu_kind=$9, includes=$10, updated_at=now() WHERE id=$1`,
-    [id, cost, mode, mode === 'fixed' ? gPrice : null, mode === 'percent' ? pct : null, dinner, addons, JSON.stringify(options), menu, JSON.stringify({ ar: lines(f.includesAr), en: lines(f.includesEn) })]);
+  await q(`UPDATE collabs SET cost_cents=$2, guest_mode=$3, guest_price_cents=$4, guest_discount_pct=$5, dinner_cents=$6, addon_event_ids=$7, options=$8, menu_kind=$9, includes=$10,
+    community_name=$11, community_mode=$12, community_price_cents=$13, community_discount_pct=$14, updated_at=now() WHERE id=$1`,
+    [id, cost, mode, mode === 'fixed' ? gPrice : null, mode === 'percent' ? pct : null, dinner, addons, JSON.stringify(options), menu, JSON.stringify({ ar: lines(f.includesAr), en: lines(f.includesEn) }),
+     cName, cMode, cMode === 'fixed' ? cPrice : null, cMode === 'percent' ? cPct : null]);
 }
 
 /** What one villa guest pays per ticket on a collab (null = no villa-guest price, or they write the amount). */
@@ -579,5 +600,13 @@ export function collabGuestUnit(c: Pick<Collab, 'guest_mode' | 'guest_price_cent
   if (c.guest_mode === 'free') return 0;
   if (c.guest_mode === 'fixed') return c.guest_price_cents ?? null;
   if (c.guest_mode === 'percent' && c.price_mode === 'fixed' && c.price_cents) return Math.max(0, Math.round((c.price_cents * (100 - Math.min(100, c.guest_discount_pct ?? 0))) / 100));
+  return null;
+}
+
+/** What one community guest pays per ticket on a collab (null = no community price, or they write the amount). */
+export function collabCommunityUnit(c: Pick<Collab, 'community_mode' | 'community_price_cents' | 'community_discount_pct' | 'price_mode' | 'price_cents'>): number | null {
+  if (c.community_mode === 'free') return 0;
+  if (c.community_mode === 'fixed') return c.community_price_cents ?? null;
+  if (c.community_mode === 'percent' && c.price_mode === 'fixed' && c.price_cents) return Math.max(0, Math.round((c.price_cents * (100 - Math.min(100, c.community_discount_pct ?? 0))) / 100));
   return null;
 }

@@ -4,7 +4,7 @@ import { WeekMenuCard } from './week-menu';
 import type { Metadata } from 'next';
 import { isSiteLang } from '@/i18n/site';
 import { ClaudeHeader, ClaudeFooter, ClaudeFabs } from '@/components/claude-shell';
-import { getPublicEvent, seatsLeft, tr, eventMedia, listPublicEvents, guestModeOf, guestUnitCents } from '@/services/events';
+import { getPublicEvent, seatsLeft, tr, eventMedia, listPublicEvents, guestModeOf, guestUnitCents, communityModeOf, communityUnitCents } from '@/services/events';
 import { guestPriceText } from '@/services/event-view';
 import { getWallets } from '@/services/wallets';
 import { toEmbed } from '@/content/videos';
@@ -107,7 +107,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   const addons = await Promise.all(addonRows.map(async (a) => {
     const l = await seatsLeft(a);
     return {
-      id: a.id, title: tr(a.title, lang), priceCents: Number(a.price_cents), guestMode: guestModeOf(a), guestPriceCents: guestUnitCents(a) ?? (a.guest_price_cents == null ? null : Number(a.guest_price_cents)),
+      id: a.id, title: tr(a.title, lang), summary: tr(a.summary, lang), image: a.image, priceCents: Number(a.price_cents), guestMode: guestModeOf(a), guestPriceCents: guestUnitCents(a) ?? (a.guest_price_cents == null ? null : Number(a.guest_price_cents)),
       time: `${timeLabel(a.start_time, lang)} – ${timeLabel(a.end_time, lang)}`,
       left: Object.fromEntries(a.dates.slice(0, 30).map((d) => [d, a.capacity == null ? null : l[d] ?? 0])),
       // When it runs, so the form can say «only on Mondays» on other days.
@@ -182,13 +182,16 @@ export default async function EventPage({ params, searchParams }: { params: Prom
           </div>
 
           <div className="evd-side">
-          {breakfasts.length > 0 && !ev.dinner_cents
-            ? <BreakfastPair ar={isAr} meals={breakfasts} />
-            : ev.dinner_cents
-            ? <WeekMenuCard ar={isAr} menu={dinnerMenu} dayStatus={dinnerDays} dates={dates} initialDate={initialDate} today={todayLocal()} priceLabel={showPrice(ev.dinner_cents, ev.currency, view, lang)} />
-            : (hasMenu || Object.values(dinnerMenu).some(Boolean)) && dates.length
-              ? <WeekMenuCard ar={isAr} menu={dinnerMenu} dayStatus={dinnerDays} dates={dates} initialDate={initialDate} today={todayLocal()} fallback={false} />
-              : <MealGallery lang={lang} photos={meals.map((m) => ({ id: m.id, src: m.src, caption: m.caption }))} />}
+          {breakfasts.length > 0 && (
+            <BreakfastPair ar={isAr} meals={breakfasts} />
+          )}
+          {ev.dinner_cents ? (
+            <WeekMenuCard ar={isAr} menu={dinnerMenu} dayStatus={dinnerDays} dates={dates} initialDate={initialDate} today={todayLocal()} priceLabel={showPrice(ev.dinner_cents, ev.currency, view, lang)} />
+          ) : (hasMenu || Object.values(dinnerMenu).some(Boolean)) && dates.length ? (
+            <WeekMenuCard ar={isAr} menu={dinnerMenu} dayStatus={dinnerDays} dates={dates} initialDate={initialDate} today={todayLocal()} fallback={false} />
+          ) : !breakfasts.length && (
+            <MealGallery lang={lang} photos={meals.map((m) => ({ id: m.id, src: m.src, caption: m.caption }))} />
+          )}
           <aside className="evd-book" id="book" aria-labelledby="bookH">
             <h2 id="bookH">{isAr ? 'احجز تذكرتك' : 'Book your ticket'}</h2>
             {errMsg && <p role="alert" className="form-msg">{errMsg}</p>}
@@ -225,6 +228,10 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                 currency={ev.currency}
                 view={view}
                 guestMode={guestModeOf(ev)}
+                communityName={ev.community_name ?? null}
+                communityMode={communityModeOf(ev)}
+                communityPriceCents={communityUnitCents(ev) ?? ev.community_price_cents}
+                communityPct={ev.community_discount_pct ?? null}
                 addons={addons}
                 methods={ev.methods}
                 wallets={{

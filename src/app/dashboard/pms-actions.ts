@@ -268,6 +268,7 @@ export async function eventSave(fd: FormData) {
     if (fd.has('optionsJson')) await setEventOptions(savedId, str(fd.get('optionsJson')), u.email);
     await setEventExtras(savedId, {
       guestMode: str(fd.get('guestMode')), addonEventIds: fd.getAll('addonEvents').map(String), menuKind: str(fd.get('menuKind')), daily: fd.get('daily_present') ? fd.get('daily') === 'on' : undefined,
+      communityName: str(fd.get('communityName')), communityMode: str(fd.get('communityMode')), communityPrice: str(fd.get('communityPrice')), communityPct: str(fd.get('communityPct')),
       guestPct: str(fd.get('guestPct')), addressAr: str(fd.get('addressAr')), addressEn: str(fd.get('addressEn')), mapUrl: str(fd.get('mapUrl')), waGroup: str(fd.get('waGroup')),
     }, u.email);
   } catch (e) { go(back, 'err', msg(e)); }

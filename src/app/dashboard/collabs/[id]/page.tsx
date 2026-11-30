@@ -256,6 +256,23 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
                 </div>
                 <p className="mt-2 text-xs text-slate-500">The ticket form then shows «I’m staying at Villa Layla».</p>
               </fieldset>
+              <fieldset className="mt-4 rounded-xl border border-cocoa-200 p-3">
+                <legend className="px-1 text-sm font-semibold text-cocoa-800">Partner / Community discount (Others)</legend>
+                <div>
+                  <Lbl htmlFor="c-comm-name">Community / Group name</Lbl>
+                  <input id="c-comm-name" name="communityName" type="text" placeholder="e.g. Solo Travels Community, Casa Laila Hostel..." defaultValue={c.community_name ?? ''} className={Input} />
+                  <p className="mt-1 text-xs text-slate-500">The ticket form will show «I’m with &lt;Community Name&gt;».</p>
+                </div>
+                <div className="mt-3 space-y-2 text-sm">
+                  <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="none" defaultChecked={(c.community_mode ?? 'none') === 'none'} className="mt-1" /> <span><b>No community discount</b> · everyone pays the ticket price</span></label>
+                  <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="fixed" defaultChecked={c.community_mode === 'fixed'} className="mt-1" /> <span><b>A fixed price</b> for community members:</span></label>
+                  <div className="ps-6"><input name="communityPrice" type="number" min={0} step="0.01" placeholder="Price for community members (EGP)" defaultValue={money(c.community_price_cents)} className={Input} /></div>
+                  <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="percent" defaultChecked={c.community_mode === 'percent'} className="mt-1" /> <span><b>A discount</b> off the ticket price, in % (fixed-price tickets):</span></label>
+                  <div className="ps-6"><input name="communityPct" type="number" min={1} max={100} step="1" placeholder="e.g. 20 (%)" defaultValue={c.community_discount_pct ?? ''} className={Input} /></div>
+                  <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="free" defaultChecked={c.community_mode === 'free'} className="mt-1" /> <span><b>Free</b> for community members</span></label>
+                  <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="pwyw" defaultChecked={c.community_mode === 'pwyw'} className="mt-1" /> <span><b>Pay what you want</b> for community members</span></label>
+                </div>
+              </fieldset>
             </Card>
             <Card title="Dinner add-on">
               <Lbl htmlFor="c-din">Dinner price per person (EGP), empty = no dinner add-on</Lbl>
@@ -340,7 +357,7 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
                       ? <div className="text-[11px] font-semibold text-emerald-700">Told on WhatsApp ✓</div>
                       : <div><a className="mt-1 inline-block rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white" target="_blank" rel="noopener" href={`https://wa.me/${String(r.phone).replace(/\D/g, '')}?text=${encodeURIComponent(c.cancel_message.replace(/\{name\}/g, String(r.full_name).split(/\s+/)[0]))}`}>Send cancellation</a>{String(r.cancel_notified ?? '').includes('email') && <span className="ms-1 text-[11px] text-slate-500">e-mailed ✓</span>}</div>)}
                   </td>
-                  <td className="tabular-nums">{r.people}{r.option_key && <div className="text-[11px] text-slate-500">{(c.options ?? []).find((o) => o.key === r.option_key)?.en ?? r.option_key}</div>}{r.dinner && <div className="text-[11px] text-amber-700">+ dinner</div>}{r.is_hotel_guest && <div className="text-[11px] text-sky-700">villa guest</div>}</td>
+                  <td className="tabular-nums">{r.people}{r.option_key && <div className="text-[11px] text-slate-500">{(c.options ?? []).find((o) => o.key === r.option_key)?.en ?? r.option_key}</div>}{r.dinner && <div className="text-[11px] text-amber-700">+ dinner</div>}{r.is_hotel_guest && <div className="text-[11px] text-sky-700">villa guest</div>}{r.is_community_guest && <div className="text-[11px] text-purple-700">{c.community_name || 'community'}</div>}</td>
                   {c.price_mode !== 'free' && <td className="text-xs">{ticketMoney(r, c as Collab)}</td>}
                   <td className="text-xs whitespace-nowrap">
                     {r.pay_method === 'instapay' ? (

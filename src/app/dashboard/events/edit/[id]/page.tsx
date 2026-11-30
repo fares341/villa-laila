@@ -117,6 +117,23 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
                 <label className="flex items-start gap-2"><input type="radio" name="guestMode" value="none" defaultChecked={e.guest_mode === 'none'} className="mt-1" /> <span><b>No villa-guest option</b> · everyone books at the normal price</span></label>
               </div>
             </fieldset>
+            <fieldset className="mt-4 rounded-xl border border-cocoa-200 p-3">
+              <legend className="px-1 text-sm font-semibold text-cocoa-800">Partner / Community discount (Others)</legend>
+              <div>
+                <Lbl htmlFor="e-comm-name">Community / Group name</Lbl>
+                <input id="e-comm-name" name="communityName" type="text" placeholder="e.g. Solo Travels Community, Casa Laila Hostel..." defaultValue={e.community_name ?? ''} className={Input} />
+                <p className="mt-1 text-xs text-slate-500">The booking form will show «I’m with &lt;Community Name&gt;».</p>
+              </div>
+              <div className="mt-3 space-y-2 text-sm">
+                <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="none" defaultChecked={(e.community_mode ?? 'none') === 'none'} className="mt-1" /> <span><b>No community discount</b> · everyone pays the regular ticket price</span></label>
+                <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="fixed" defaultChecked={e.community_mode === 'fixed'} className="mt-1" /> <span><b>A fixed price</b> for community members:</span></label>
+                <div className="ps-6"><input name="communityPrice" type="number" min={0} step="0.01" placeholder="Price for community members (EGP)" defaultValue={v(e.community_price_cents)} className={Input} /></div>
+                <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="percent" defaultChecked={e.community_mode === 'percent'} className="mt-1" /> <span><b>A discount</b> off the visitor price, in %:</span></label>
+                <div className="ps-6"><input name="communityPct" type="number" min={1} max={100} step="1" placeholder="e.g. 20 (%)" defaultValue={e.community_discount_pct ?? ''} className={Input} /></div>
+                <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="free" defaultChecked={e.community_mode === 'free'} className="mt-1" /> <span><b>Free</b> for community members</span></label>
+                <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="pwyw" defaultChecked={e.community_mode === 'pwyw'} className="mt-1" /> <span><b>Pay what you want</b> for community members</span></label>
+              </div>
+            </fieldset>
             {!isNew && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Profit per ticket: <b>{fmt(profitPer)}</b>{e.capacity ? <> · full house: <b>{fmt(profitPer * e.capacity)}</b></> : null}</p>}
           </Card>
           <Card title="Dinner add-on">

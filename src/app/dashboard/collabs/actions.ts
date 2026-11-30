@@ -43,7 +43,11 @@ export async function collabSaveAction(f: FormData) {
       regularVideo: S(f, 'regularVideo'), removeRegularVideo: f.get('removeRegularVideo') === 'on',
       morePartners: f.get('mp_present') ? await Promise.all(Array.from({ length: 8 }, async (_, i) => f.get(`mp${i}_remove`) === 'on' ? { name: '' } : {
         name: S(f, `mp${i}_name`), link: S(f, `mp${i}_link`), logo: await fileOf(f.get(`mp${i}_logo`)), keepLogo: S(f, `mp${i}_keep`) || null })) : undefined,
-      eventFields: f.get('ef_present') ? { cost: S(f, 'cost'), guestMode: S(f, 'guestMode'), guestPrice: S(f, 'guestPrice'), guestPct: S(f, 'guestPct'), dinner: S(f, 'dinner'), addonEventIds: f.getAll('addonEvents').map(String), optionsJson: String(f.get('optionsJson') ?? '[]'), menuKind: S(f, 'menuKind'), includesAr: String(f.get('includesAr') ?? ''), includesEn: String(f.get('includesEn') ?? '') } : undefined,
+      eventFields: f.get('ef_present') ? {
+        cost: S(f, 'cost'), guestMode: S(f, 'guestMode'), guestPrice: S(f, 'guestPrice'), guestPct: S(f, 'guestPct'),
+        communityName: S(f, 'communityName'), communityMode: S(f, 'communityMode'), communityPrice: S(f, 'communityPrice'), communityPct: S(f, 'communityPct'),
+        dinner: S(f, 'dinner'), addonEventIds: f.getAll('addonEvents').map(String), optionsJson: String(f.get('optionsJson') ?? '[]'), menuKind: S(f, 'menuKind'), includesAr: String(f.get('includesAr') ?? ''), includesEn: String(f.get('includesEn') ?? ''),
+      } : undefined,
       questions: Array.from({ length: 8 }, (_, i) => i).filter((i) => f.get(`q${i}_present`) != null && f.get(`q${i}_remove`) !== 'on').map((i) => ({
         id: S(f, `q${i}_id`), labelAr: S(f, `q${i}_labelAr`), labelEn: S(f, `q${i}_labelEn`), type: S(f, `q${i}_type`),
         optionsAr: String(f.get(`q${i}_optionsAr`) ?? ''), optionsEn: String(f.get(`q${i}_optionsEn`) ?? ''), required: f.get(`q${i}_required`) === 'on',

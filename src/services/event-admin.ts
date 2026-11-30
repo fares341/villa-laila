@@ -16,7 +16,7 @@ import type { Q } from '@/lib/db';
 
 export async function bookingDetail(id: string) {
   const b = (await q<any>(`
-    SELECT b.*, e.title, e.slug, e.start_time, e.end_time, e.options, e.capacity, e.price_cents ev_price, e.guest_price_cents ev_guest_price, e.guest_mode ev_guest_mode,
+    SELECT b.*, e.title, e.slug, e.start_time, e.end_time, e.options, e.capacity, e.price_cents ev_price, e.guest_price_cents ev_guest_price, e.guest_mode ev_guest_mode, e.community_name ev_community_name, e.community_mode ev_community_mode,
       (SELECT ax.title FROM events ax WHERE ax.id=b.addon_event_id) addon_title,
       (SELECT op.id FROM online_payments op WHERE op.event_booking_id=b.id AND op.provider IN ('instapay','vodafone_cash') AND op.status='submitted' ORDER BY op.created_at DESC LIMIT 1) proof_id
     FROM event_bookings b JOIN events e ON e.id=b.event_id WHERE b.id=$1`, [id]))[0];
@@ -48,14 +48,14 @@ export function bookingText(b: any, head = 'حجز فعالية'): string {
     `${head} · ${b.ticket_code}`,
     `${tr(b.title, 'ar')}`,
     `التاريخ: ${b.event_date} · ${b.start_time}–${b.end_time}`,
-    `العدد: ${b.quantity}${opt ? ` · ${opt.ar || opt.en}` : ''}${b.is_hotel_guest ? ` · نزيل بالفيلا${b.stay_reference ? ` (${b.stay_reference})` : ' (اتأكد بالاسم والرقم)'}` : ''}`,
+    `العدد: ${b.quantity}${opt ? ` · ${opt.ar || opt.en}` : ''}${b.is_hotel_guest ? ` · نزيل بالفيلا${b.stay_reference ? ` (${b.stay_reference})` : ' (اتأكد بالاسم والرقم)'}` : b.is_community_guest ? ` · مع ${b.ev_community_name || 'الكوميونيتي'}` : ''}`,
     b.dinner ? `🍽 عشاء بيتي بجانب المسبح: ${b.quantity} وجبة (${money(Number(b.dinner_cents) * Number(b.quantity), b.currency)}) · بلّغ المطبخ${b.menu_line ? `\nمنيو اليوم: ${b.menu_line}` : ''}` : '',
     b.addon_title ? `➕ ومعاه نفس اليوم: ${tr(b.addon_title, 'ar')} (${b.quantity} × ${money(Number(b.addon_cents ?? 0), b.currency)})` : '',
     `الاسم: ${b.full_name}`,
     `الموبايل: ${b.phone || '—'}`,
     `الإيميل: ${b.email}`,
     ...(Array.isArray(b.attendees) && b.attendees.length ? ['باقي الأفراد:', ...b.attendees.map((a: any, i: number) => `${i + 2}. ${a.name} · ${a.phone}`)] : []),
-    `الإجمالي: ${b.is_hotel_guest && ['fixed', 'free', 'percent'].includes(b.ev_guest_mode) ? `نزيل بسعر النزلاء: ${money(b.total_cents, b.currency)}` : b.is_hotel_guest ? `نزيل · ادفع اللي تحبه${b.pwyw_offer_cents != null ? `: قال هيدفع ${money(b.pwyw_offer_cents, b.currency)} للتذاكر` : ''} (يتسجل على البي او اس)${Number(b.total_cents) ? ` + ${money(b.total_cents, b.currency)} عشاء` : ''}${b.pwyw_offer_cents != null ? ` = ${money(Number(b.pwyw_offer_cents) + Number(b.total_cents), b.currency)}` : ''}` : money(b.total_cents, b.currency)} · ${b.pay_method === 'cash' ? 'كاش في المكان' : b.pay_method === 'paymob' ? 'بطاقة (Paymob)' : walletLabel(b.pay_method, true)}`,
+    `الإجمالي: ${b.is_hotel_guest && ['fixed', 'free', 'percent'].includes(b.ev_guest_mode) ? `نزيل بسعر النزلاء: ${money(b.total_cents, b.currency)}` : b.is_hotel_guest ? `نزيل · ادفع اللي تحبه${b.pwyw_offer_cents != null ? `: قال هيدفع ${money(b.pwyw_offer_cents, b.currency)} للتذاكر` : ''} (يتسجل على البي او اس)${Number(b.total_cents) ? ` + ${money(b.total_cents, b.currency)} عشاء` : ''}${b.pwyw_offer_cents != null ? ` = ${money(Number(b.pwyw_offer_cents) + Number(b.total_cents), b.currency)}` : ''}` : b.is_community_guest ? `كوميونيتي (${b.ev_community_name || 'شركاء'})${b.pwyw_offer_cents != null ? ` · قال هيدفع ${money(b.pwyw_offer_cents, b.currency)}` : `: ${money(b.total_cents, b.currency)}`}` : money(b.total_cents, b.currency)} · ${b.pay_method === 'cash' ? 'كاش في المكان' : b.pay_method === 'paymob' ? 'بطاقة (Paymob)' : walletLabel(b.pay_method, true)}`,
     `الحالة: ${STATUS_AR[b.status] ?? b.status}${b.confirmed_at && b.status !== 'cancelled' ? ' · متأكد' : ''}${b.attendance_confirmed_at ? ' · أكد الحضور' : ''}`,
     b.cancel_reason ? `سبب الإلغاء: ${b.cancel_reason}` : '',
   ].filter(Boolean).join('\n');
@@ -78,10 +78,11 @@ export async function bookingWhatsAppLink(bookingId: string): Promise<string> {
     : b.pay_method === 'paymob' ? (ar ? 'بطاقة (أونلاين)' : 'Card (online)')
     : ar ? `${walletLabel(b.pay_method, true)} — ابعتولي الرقم من فضلكم` : `${walletLabel(b.pay_method, false)} — please send me the number`;
   const guest = !!b.is_hotel_guest;
+  const community = !!b.is_community_guest;
   const dinnerTotal = b.dinner ? Number(b.dinner_cents) * Number(b.quantity) : 0;
-  const offer = guest && b.pwyw_offer_cents != null ? Number(b.pwyw_offer_cents) : null;
+  const offer = (guest || community) && b.pwyw_offer_cents != null ? Number(b.pwyw_offer_cents) : null;
   const dep = b.deposit_cents != null && Number(b.deposit_cents) < Number(b.total_cents) ? Number(b.deposit_cents) : null;
-  const pwywG = guest && !['fixed', 'free', 'percent'].includes(b.ev_guest_mode);
+  const pwywG = (guest && !['fixed', 'free', 'percent'].includes(b.ev_guest_mode)) || (community && b.ev_community_mode === 'pwyw');
   const people = (l: 'ar' | 'en') => (Array.isArray(b.attendees) && b.attendees.length
     ? [l === 'ar' ? '• باقي الأفراد:' : '• The others:', ...b.attendees.map((a: any, i: number) => `   ${i + 2}. ${a.name} · ${a.phone}`)] : []);
   const lines = ar ? [
@@ -92,14 +93,14 @@ export async function bookingWhatsAppLink(bookingId: string): Promise<string> {
     `• عدد التذاكر: ${b.quantity}`,
     `• العشاء: ${b.dinner ? `نعم · ${b.quantity} × ${cur(Number(b.dinner_cents))} = ${cur(dinnerTotal)}` : 'لا'}`,
     b.addon_title ? `• ومعاه نفس اليوم: ${tr(b.addon_title, 'ar')}` : '',
-    pwywG ? `• سعر التذاكر: نزيل بالفيلا · ادفع اللي تحبه${offer != null ? ` · هدفع ${cur(offer)}` : ''}` : guest ? '• نزيل بالفيلا (سعر النزلاء)' : '',
+    pwywG ? `• سعر التذاكر: ${community ? `مع ${b.ev_community_name || 'الكوميونيتي'}` : 'نزيل بالفيلا'} · ادفع اللي تحبه${offer != null ? ` · هدفع ${cur(offer)}` : ''}` : guest ? '• نزيل بالفيلا (سعر النزلاء)' : community ? `• مع ${b.ev_community_name || 'الكوميونيتي'} (سعر الشركاء)` : '',
     pwywG ? (offer != null ? `• الإجمالي: ${cur(offer + dinnerTotal)}` : '') : `• الإجمالي: ${cur(Number(b.total_cents))}${dep ? ` (عربون ${cur(dep)} والباقي في الفيلا)` : ''}`,
     `• طريقة الدفع: ${pay}`,
     `• الاسم: ${b.full_name}`,
     `• الهاتف: ${b.phone || '—'}`,
     `• الإيميل: ${b.email}`,
     ...people('ar'),
-    b.is_hotel_guest ? `• نازل في الفيلا${b.stay_reference ? ` · رقم الحجز ${b.stay_reference}` : ''}` : '',
+    b.is_hotel_guest ? `• نازل في الفيلا${b.stay_reference ? ` · رقم الحجز ${b.stay_reference}` : ''}` : b.is_community_guest ? `• مع ${b.ev_community_name || 'الكوميونيتي'}` : '',
     `• كود الحجز: ${b.ticket_code}`,
     `التذكرة: ${await ticketUrl(b)}`,
   ] : [
@@ -110,14 +111,14 @@ export async function bookingWhatsAppLink(bookingId: string): Promise<string> {
     `• Tickets: ${b.quantity}`,
     `• Dinner: ${b.dinner ? `Yes · ${b.quantity} × ${cur(Number(b.dinner_cents))} = ${cur(dinnerTotal)}` : 'No'}`,
     b.addon_title ? `• Plus the same day: ${tr(b.addon_title, 'en')}` : '',
-    pwywG ? `• Ticket price: hostel guest · pay what you want${offer != null ? ` · I'll pay ${cur(offer)}` : ''}` : guest ? '• Hostel guest (guest price)' : '',
+    pwywG ? `• Ticket price: ${community ? `With ${b.ev_community_name || 'community'}` : 'hostel guest'} · pay what you want${offer != null ? ` · I'll pay ${cur(offer)}` : ''}` : guest ? '• Hostel guest (guest price)' : community ? `• With ${b.ev_community_name || 'community'} (partner price)` : '',
     pwywG ? (offer != null ? `• Total: ${cur(offer + dinnerTotal)}` : '') : `• Total: ${cur(Number(b.total_cents))}${dep ? ` (deposit ${cur(dep)}, the rest at the villa)` : ''}`,
     `• Payment: ${pay}`,
     `• Name: ${b.full_name}`,
     `• Phone: ${b.phone || '—'}`,
     `• Email: ${b.email}`,
     ...people('en'),
-    b.is_hotel_guest ? `• Staying at the villa${b.stay_reference ? ` · booking ${b.stay_reference}` : ''}` : '',
+    b.is_hotel_guest ? `• Staying at the villa${b.stay_reference ? ` · booking ${b.stay_reference}` : ''}` : b.is_community_guest ? `• With ${b.ev_community_name || 'community'}` : '',
     `• Booking code: ${b.ticket_code}`,
     `Ticket: ${await ticketUrl(b)}`,
   ];

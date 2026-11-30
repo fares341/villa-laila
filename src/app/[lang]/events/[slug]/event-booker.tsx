@@ -52,13 +52,14 @@ export function EventBooker(props: {
   view?: PriceView;
   /** Villa guests: pay what they want, a fixed price, or no villa-guest option. */
   guestMode?: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPct?: number | null;
+  communityName?: string | null; communityMode?: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; communityPriceCents?: number | null; communityPct?: number | null;
   /** Other events the guest can add on the same day (only those happening on the chosen date are shown). */
   /** Meals switched off on a date (Weekly menu → Day by day): dinner, and breakfast choices by key. */
   mealDays?: Record<string, { dinner?: 'hidden' | 'unavailable'; opts?: Record<string, 'hidden' | 'unavailable'> }>;
-  addons?: { id: string; title: string; priceCents: number; guestMode: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPriceCents: number | null; time: string; left: Record<string, number | null>; when?: string; next?: string | null; href?: string }[];
+  addons?: { id: string; title: string; summary?: string; image?: string | null; priceCents: number; guestMode: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPriceCents: number | null; time: string; left: Record<string, number | null>; when?: string; next?: string | null; href?: string }[];
 }) {
   const { mealDays = {} } = props;
-  const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', addons = [] } = props;
+  const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [] } = props;
   const show = (c: number) => (view ? showPrice(c, currency, view, lang) : fmt(c, currency, lang === 'ar'));
   const foreign = !!view && view.cur !== currency.toUpperCase();
   const ar = lang === 'ar';
@@ -67,6 +68,7 @@ export function EventBooker(props: {
   const [qty, setQty] = useState(1);
   const [option, setOption] = useState(options[0]?.key ?? '');
   const [hotelGuest, setHotelGuest] = useState(false);
+  const [communityGuest, setCommunityGuest] = useState(false);
   const [pwywStr, setPwywStr] = useState('');
   const [dinner, setDinner] = useState(false);
   const [addonId, setAddonId] = useState('');
@@ -87,6 +89,7 @@ export function EventBooker(props: {
 
     setSubmitting(true);
     const fd = new FormData(form);
+    if (communityGuest) fd.set('communityGuest', '1');
 
     const buildFallbackWa = () => {
       const num = '201040551515';
@@ -103,7 +106,8 @@ export function EventBooker(props: {
         `• الموعد: ${when}`,
         `• عدد التذاكر: ${n}`,
         `• العشاء: ${dinner ? `نعم (${n} وجبة)` : 'لا'}`,
-        hotelGuest ? (pwywMode ? `• نزيل بالفيلا · ادفع اللي تحبه${pwyw != null ? ` · سأدفع ${fmt(pwyw, currency, ar)}` : ''}` : '• نزيل بالفيلا') : '',
+        hotelGuest ? (pwywMode ? `• نزيل بالفيلا · ادفع اللي تحبه${pwyw != null ? ` · سأدفع ${fmt(pwyw, currency, ar)}` : ''}` : '• نزيل بالفيلا')
+        : communityGuest ? (pwywMode ? `• مع ${communityName || 'الكوميونيتي'} · ادفع اللي تحبه${pwyw != null ? ` · سأدفع ${fmt(pwyw, currency, ar)}` : ''}` : `• مع ${communityName || 'الكوميونيتي'}`) : '',
         addon ? `• + ${addon.title}` : '',
         `• الإجمالي: ${fmt(grand, currency, ar)}`,
         `• طريقة الدفع: ${payLabel}`,
@@ -117,7 +121,8 @@ export function EventBooker(props: {
         `• When: ${when}`,
         `• Tickets: ${n}`,
         `• Dinner: ${dinner ? `Yes (${n} meal)` : 'No'}`,
-        hotelGuest ? (pwywMode ? `• Hostel guest · pay what you want${pwyw != null ? ` · I will pay ${fmt(pwyw, currency, ar)}` : ''}` : '• Hostel guest') : '',
+        hotelGuest ? (pwywMode ? `• Hostel guest · pay what you want${pwyw != null ? ` · I will pay ${fmt(pwyw, currency, ar)}` : ''}` : '• Hostel guest')
+        : communityGuest ? (pwywMode ? `• With ${communityName || 'community'} · pay what you want${pwyw != null ? ` · I will pay ${fmt(pwyw, currency, ar)}` : ''}` : `• With ${communityName || 'community'}`) : '',
         addon ? `• + ${addon.title}` : '',
         `• Total: ${fmt(grand, currency, ar)}`,
         `• Payment: ${payLabel}`,
@@ -172,18 +177,23 @@ export function EventBooker(props: {
     else if (mealOpt && !on && option === mealOpt.key && plainOpt) setOption(plainOpt.key);
   };
   useEffect(() => { if (mealOpt && option === mealOpt.key) setDinner(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Only hostel guests may pay at the villa; everyone else pays by InstaPay and is sent to WhatsApp.
-  const shownMethods = methodsFor(methods, hotelGuest) as Method[];
+
+  // Hostel & community guests may pay at the villa (cash or instapay); everyone else pays by InstaPay.
+  const isSpecialGuest = hotelGuest || communityGuest;
+  const shownMethods = methodsFor(methods, isSpecialGuest) as Method[];
   const [method, setMethod] = useState<Method>(shownMethods[0] ?? methods[0]);
-  // Ticking / unticking "staying at the villa" picks the first method of the new list (guests: pay at the villa).
-  useEffect(() => { if (shownMethods.length) setMethod(shownMethods[0]); }, [hotelGuest]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (shownMethods.length) setMethod(shownMethods[0]); }, [hotelGuest, communityGuest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const left = dates.find((d) => d.date === date)?.left ?? null;
   const maxQty = Math.max(1, Math.min(20, left ?? 20));
-  // Villa guests: pay what you want (0 now) or the event's guest price (at the villa); the dinner keeps its price.
+  // Villa guests & Partner/Community guests: pay what you want (0 now) or the discounted price.
   const guestFixed = ['fixed', 'free', 'percent'].includes(guestMode) && props.guestPriceCents != null;
-  const pwywMode = hotelGuest && guestMode === 'pwyw';
-  const unit = hotelGuest ? (guestFixed ? Number(props.guestPriceCents) : 0) : priceCents;
+  const communityFixed = ['fixed', 'free', 'percent'].includes(communityMode) && props.communityPriceCents != null;
+  const pwywMode = (hotelGuest && guestMode === 'pwyw') || (communityGuest && communityMode === 'pwyw');
+  const unit = hotelGuest ? (guestFixed ? Number(props.guestPriceCents) : 0)
+    : communityGuest ? (communityFixed ? Number(props.communityPriceCents) : 0)
+    : priceCents;
+
   // Same-day add-on events happening on the chosen date (with seats left).
   const dayAddons = addons.filter((a) => date in a.left && a.left[date] !== 0);
   const addon = dayAddons.find((a) => a.id === addonId) ?? null;
@@ -199,13 +209,13 @@ export function EventBooker(props: {
   }, [date]);
   const dinnerEach = dinner && !dinnerOff && dinnerCents != null && dinnerCents > 0 ? dinnerCents : 0;
   const n = Math.min(qty, maxQty);
-  // Hostel guest: the amount they want to pay for all the tickets (whole pounds; Arabic digits accepted).
+  // Guest: the amount they want to pay for all the tickets (whole pounds; Arabic digits accepted).
   const pwywNum = Number(pwywStr.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[,\s]/g, ''));
   const pwyw = pwywMode && pwywStr.trim() !== '' && Number.isFinite(pwywNum) && pwywNum >= 0 ? Math.round(pwywNum * 100) : null;
   const total = (unit + dinnerEach + addonEach) * n;
   const grand = total + (pwyw ?? 0);
   // Deposit events: only the deposit is sent now by InstaPay / Vodafone Cash; the rest is paid at the villa.
-  const deposit = !hotelGuest && depositCents && (method === 'instapay' || method === 'vodafone_cash') ? Math.min(total, depositCents * Math.min(qty, maxQty)) : null;
+  const deposit = !hotelGuest && !communityGuest && depositCents && (method === 'instapay' || method === 'vodafone_cash') ? Math.min(total, depositCents * Math.min(qty, maxQty)) : null;
   const chosen = useMemo(() => dates.find((d) => d.date === date), [dates, date]);
   // Weekly menu: the dishes of the chosen date's weekday (0 = Sunday).
   const dayMeal = date ? menu[new Date(date + 'T12:00:00Z').getUTCDay()] ?? null : null;
@@ -245,7 +255,7 @@ export function EventBooker(props: {
     cash: {
       t: ar ? 'ادفع في المكان' : 'Pay at the villa',
       d: ar ? 'احجز مكانك الآن وادفع كاش عند الحضور.' : 'Reserve your place now and pay cash when you arrive.',
-      icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><rect x="2.5" y="6" width="19" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /></svg>,
+      icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><rect x="2.5" y="6" width="19" height="12" rx="2.5" /><circle cx="12" cy="12" r="2.5" /></svg>,
     },
   };
 
@@ -310,7 +320,15 @@ export function EventBooker(props: {
         {options.some((o) => isMealOption(o.label)) && !(dinnerCents != null && dinnerCents > 0) && <MealLink ar={ar} meal={dayMeal} day={dayName} onOpen={() => setMealOpen(true)} />}
         {guestMode !== 'none' && (
         <label className="evb-check">
-          <input type="checkbox" name="hotelGuest" checked={hotelGuest} onChange={(e) => setHotelGuest(e.target.checked)} />
+          <input
+            type="checkbox"
+            name="hotelGuest"
+            checked={hotelGuest}
+            onChange={(e) => {
+              setHotelGuest(e.target.checked);
+              if (e.target.checked) setCommunityGuest(false);
+            }}
+          />
           <span>{guestMode === 'free'
             ? (ar ? 'أنا نازل في فيلا ليلى · مجاني للنزلاء' : 'I’m staying at Villa Layla · free for guests')
             : guestMode === 'percent'
@@ -318,6 +336,26 @@ export function EventBooker(props: {
             : guestMode === 'fixed'
             ? (ar ? `أنا نازل في فيلا ليلى · سعر النزلاء ${show(Number(props.guestPriceCents))} للفرد` : `I’m staying at Villa Layla · guest price ${show(Number(props.guestPriceCents))} per person`)
             : (ar ? 'أنا نازل في فيلا ليلى · ادفع اللي تحبه' : 'I’m staying at Villa Layla · pay what you want')}</span>
+        </label>
+        )}
+        {communityMode !== 'none' && communityName && (
+        <label className="evb-check">
+          <input
+            type="checkbox"
+            name="communityGuest"
+            checked={communityGuest}
+            onChange={(e) => {
+              setCommunityGuest(e.target.checked);
+              if (e.target.checked) setHotelGuest(false);
+            }}
+          />
+          <span>{communityMode === 'free'
+            ? (ar ? `أنا مع ${communityName} · مجاني` : `I’m with ${communityName} · free`)
+            : communityMode === 'percent'
+            ? (ar ? `أنا مع ${communityName} · خصم ${props.communityPct}%: ${show(Number(props.communityPriceCents))} للفرد` : `I’m with ${communityName} · ${props.communityPct}% off: ${show(Number(props.communityPriceCents))} per person`)
+            : communityMode === 'fixed'
+            ? (ar ? `أنا مع ${communityName} · السعر ${show(Number(props.communityPriceCents))} للفرد` : `I’m with ${communityName} · price ${show(Number(props.communityPriceCents))} per person`)
+            : (ar ? `أنا مع ${communityName} · ادفع اللي تحبه` : `I’m with ${communityName} · pay what you want`)}</span>
         </label>
         )}
         {pwywMode && (
@@ -333,7 +371,9 @@ export function EventBooker(props: {
               <input id="evb-pwyw" name="pwyw" required inputMode="numeric" pattern="[0-9٠-٩,\s]{1,9}" maxLength={9} dir="ltr" placeholder="0" value={pwywStr} onChange={(e) => setPwywStr(e.target.value)} />
               <span>{ar ? (currency === 'EGP' ? 'ج.م' : currency) : currency}</span>
             </div>
-            <p className="evb-fine">{ar ? 'المبلغ للتذاكر كلها وبتدفعه في الفيلا. بنتأكد إنك نازل عندنا بالاسم والرقم، والعشاء بسعره العادي.' : 'It covers all the tickets and is paid at the villa. We check your stay by name and phone; dinner is at its normal price.'}</p>
+            <p className="evb-fine">{hotelGuest
+              ? (ar ? 'المبلغ للتذاكر كلها وبتدفعه في الفيلا. بنتأكد إنك نازل عندنا بالاسم والرقم، والعشاء بسعره العادي.' : 'It covers all the tickets and is paid at the villa. We check your stay by name and phone; dinner is at its normal price.')
+              : (ar ? `المبلغ للتذاكر كلها وبتدفعه في الفيلا. بنتأكد إنك تابع لـ ${communityName || 'الكوميونيتي'}، والعشاء بسعره العادي.` : `It covers all the tickets and is paid at the villa. We verify your affiliation with ${communityName || 'community'}; dinner is at its normal price.`)}</p>
           </div>
         )}
         {dinnerCents != null && dinnerCents > 0 && dinnerOff === 'unavailable' && (
@@ -357,15 +397,32 @@ export function EventBooker(props: {
             <input type="checkbox" disabled aria-label={a.title} />
             <span className="evb-addon-t"><b>{ar ? `${a.title}` : a.title}</b>
               <small>{!date ? (ar ? 'اختار اليوم الأول' : 'Pick a day first') : date in a.left ? (ar ? 'كامل العدد في اليوم ده' : 'Full on this day') : (ar ? `مش في اليوم ده · ${a.when ?? ''}` : `Not on this day · ${a.when ?? ''}`)}{a.next && !(date in a.left) ? (ar ? ` · أقرب ميعاد ${a.next}` : ` · next ${a.next}`) : ''}</small></span>
-            {a.href && <a className="evb-addon-link" href={a.href}>{ar ? 'صفحته' : 'See it'}</a>}
+            {a.href && <a className="evb-addon-link" href={a.href} target="_blank" rel="noopener noreferrer">{ar ? 'التفاصيل والصور ↗' : 'Details & photos ↗'}</a>}
           </div>
         ))}
         {dayAddons.map((a) => (
-          <label key={a.id} className={`evb-addon ${addonId === a.id ? 'on' : ''}`}>
-            <input type="checkbox" name="addon" value={a.id} checked={addonId === a.id} onChange={(e) => setAddonId(e.target.checked ? a.id : '')} />
-            <span className="evb-addon-t"><b>{ar ? `أضف ${a.title} نفس اليوم` : `Add ${a.title} the same day`}</b><small>{a.time}</small></span>
+          <div key={a.id} className={`evb-addon ${addonId === a.id ? 'on' : ''}`}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0, cursor: 'pointer' }}>
+              <input type="checkbox" name="addon" value={a.id} checked={addonId === a.id} onChange={(e) => setAddonId(e.target.checked ? a.id : '')} />
+              <span className="evb-addon-t">
+                <b>{ar ? `أضف ${a.title} نفس اليوم` : `Add ${a.title} the same day`}</b>
+                {a.summary && <small style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{a.summary}</small>}
+                {a.time && <small>{a.time}</small>}
+              </span>
+            </label>
             <span className="evb-addon-p num" dir="ltr">{hotelGuest && a.guestMode === 'pwyw' ? (ar ? 'ادفع اللي تحبه' : 'pay what you want') : `+${show(hotelGuest && a.guestMode !== 'none' && a.guestPriceCents != null ? a.guestPriceCents : a.priceCents)}`}</span>
-          </label>
+            {a.href && (
+              <a
+                className="evb-addon-link"
+                href={a.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {ar ? 'التفاصيل والصور ↗' : 'Details & photos ↗'}
+              </a>
+            )}
+          </div>
         ))}
         {mealOpen && <MealModal ar={ar} meal={dayMeal} day={dayName} priceLabel={dinnerCents ? show(dinnerCents) : null} onClose={closeMeal} />}
       </fieldset>

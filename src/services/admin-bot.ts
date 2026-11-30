@@ -874,17 +874,19 @@ export async function testAdminBot(): Promise<string> {
 
 /** Someone signed up on a collab event page. */
 export async function notifyCollabRsvp(
-  r: { full_name: string; phone: string; people: number; note?: string | null; pay_method?: string | null; proof_url?: string | null },
-  c: { partner_name: string; title: { ar?: string; en?: string }; event_date: string | null },
+  r: { full_name: string; phone: string; people: number; note?: string | null; pay_method?: string | null; proof_url?: string | null; is_guest?: boolean | null; is_community_guest?: boolean | null },
+  c: { partner_name: string; title: { ar?: string; en?: string }; event_date: string | null; community_name?: string | null },
   updated: boolean
 ) {
   const payLine = r.pay_method === 'instapay'
     ? `📱 الدفع: إنستاباي للشريك${r.proof_url ? ' (تم إرفاق إيصال التحويل)' : ' (لم يُرفق إيصال)'}`
     : '💵 الدفع: كاش في المكان';
 
+  const guestBadge = r.is_guest ? ' · 🏨 نزيل بالفيلا' : r.is_community_guest ? ` · 👥 مع ${c.community_name || 'الكوميونيتي'}` : '';
+
   await toAll([
     `${updated ? '✏️ عدّل تسجيله' : '🎟 تسجيل جديد'} · ${c.title.ar || c.title.en} & ${c.partner_name}${c.event_date ? ` (${c.event_date})` : ''}`,
-    `${r.full_name} · ${r.phone} · ${r.people} فرد`,
+    `${r.full_name} · ${r.phone} · ${r.people} فرد${guestBadge}`,
     payLine,
     r.note ? `ملاحظة: ${r.note}` : '',
   ].filter(Boolean).join('\n'));

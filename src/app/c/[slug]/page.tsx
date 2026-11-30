@@ -14,7 +14,7 @@ import { WeekMenuCard } from '@/app/[lang]/events/[slug]/week-menu';
 import { q } from '@/lib/db';
 import { EVENT_COLS, guestModeOf, guestUnitCents } from '@/services/events';
 import { isBookableDate } from '@/lib/event-dates';
-import { collabGuestUnit } from '@/services/collabs';
+import { collabGuestUnit, collabCommunityUnit } from '@/services/collabs';
 import { EventsSection } from '@/components/events-section';
 import { moreEventsFor } from '@/services/event-view';
 import { visitorPriceView } from '@/services/visitor-currency';
@@ -76,11 +76,26 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
   const addons = c.event_date && (c.addon_event_ids ?? []).length
     ? (await q<any>(`SELECT ${EVENT_COLS} FROM events WHERE id = ANY($1::uuid[]) AND active`, [c.addon_event_ids]).catch(() => []))
         .filter((e) => isBookableDate(e, c.event_date!))
-        .map((e) => ({ id: e.id as string, title: t(e.title, ar), price: Number(e.price_cents), guest: guestModeOf(e) === 'none' ? null : guestModeOf(e) === 'pwyw' ? 0 : guestUnitCents(e) ?? Number(e.price_cents) }))
+        .map((e) => ({
+          id: e.id as string,
+          slug: e.slug as string,
+          title: t(e.title, ar),
+          summary: t(e.summary, ar),
+          image: e.image,
+          time: [time(e.start_time), time(e.end_time)].filter(Boolean).join(' – '),
+          href: `/${lang}/events/${e.slug}`,
+          price: Number(e.price_cents),
+          guest: guestModeOf(e) === 'none' ? null : guestModeOf(e) === 'pwyw' ? 0 : guestUnitCents(e) ?? Number(e.price_cents),
+        }))
     : [];
   const extras = {
     options: (c.options ?? []).filter((o) => !o.hidden).map((o, i) => ({ key: o.key, label: ar ? o.ar || o.en : o.en || o.ar, off: menuKind === 'breakfast' && i < 2 && c.event_date ? dayOff[dayKey(c.event_date, 'breakfast', i)] ?? null : null })).filter((o) => o.off !== 'hidden'),
     guestMode: c.guest_mode ?? 'none', guestUnit: collabGuestUnit(c as any),
+    communityName: c.community_name || null,
+    communityMode: c.community_mode ?? 'none',
+    communityUnit: collabCommunityUnit(c as any),
+    communityPct: c.community_discount_pct ?? null,
+    communityPriceCents: c.community_price_cents ?? null,
     dinnerCents: c.dinner_cents && dinnerOff !== 'hidden' ? c.dinner_cents : null, dinnerOff: dinnerOff === 'unavailable',
     addons,
   };

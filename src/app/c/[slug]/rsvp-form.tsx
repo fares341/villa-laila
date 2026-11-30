@@ -21,8 +21,9 @@ const ERR: Record<string, [string, string]> = {
 type Extras = {
   options: { key: string; label: string; off: string | null }[];
   guestMode: string; guestUnit: number | null;
+  communityName?: string | null; communityMode?: string; communityUnit?: number | null;
   dinnerCents: number | null; dinnerOff: boolean;
-  addons: { id: string; title: string; price: number; guest: number | null }[];
+  addons: { id: string; slug?: string; title: string; summary?: string; image?: string | null; time?: string; href?: string; price: number; guest: number | null }[];
 };
 type Q = { id: string; label: { ar?: string; en?: string }; type: 'text' | 'choice' | 'multi'; options: { ar?: string; en?: string }[]; required: boolean };
 
@@ -63,6 +64,7 @@ export function RsvpForm({
   const ex = extras ?? { options: [], guestMode: 'none', guestUnit: null, dinnerCents: null, dinnerOff: false, addons: [] };
   const [opt, setOpt] = useState<string>(ex.options.find((o) => !o.off)?.key ?? '');
   const [isGuest, setIsGuest] = useState(false);
+  const [isCommunityGuest, setIsCommunityGuest] = useState(false);
   const [dinner, setDinner] = useState(false);
   const [addonId, setAddonId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -108,6 +110,7 @@ export function RsvpForm({
       f.set('answers', JSON.stringify(answers));
       if (opt) f.set('optionKey', opt);
       if (isGuest) f.set('isHotelGuest', '1');
+      if (isCommunityGuest) f.set('isCommunityGuest', '1');
       if (dinner && ex.dinnerCents && !ex.dinnerOff) f.set('dinner', '1');
       if (addonId) f.set('addonEventId', addonId);
 
@@ -149,12 +152,18 @@ export function RsvpForm({
 
   const guestOn = ex.guestMode !== 'none';
   const guestPwyw = isGuest && ex.guestMode === 'pwyw';
+  const communityOn = (ex.communityMode ?? 'none') !== 'none' && !!ex.communityName;
+  const communityPwyw = isCommunityGuest && ex.communityMode === 'pwyw';
   const addon = ex.addons.find((a) => a.id === addonId);
   const dinnerEach = dinner && ex.dinnerCents && !ex.dinnerOff ? ex.dinnerCents : 0;
   const addonEach = addon ? (isGuest && addon.guest != null ? addon.guest : addon.price) : 0;
-  const ticketEach = isGuest ? (guestPwyw ? null : ex.guestUnit ?? 0) : priceMode === 'fixed' && priceCents ? priceCents : priceMode === 'free' ? 0 : null;
+  const ticketEach = isGuest
+    ? (guestPwyw ? null : ex.guestUnit ?? 0)
+    : isCommunityGuest
+    ? (communityPwyw ? null : ex.communityUnit ?? 0)
+    : priceMode === 'fixed' && priceCents ? priceCents : priceMode === 'free' ? 0 : null;
   const isFree = priceMode === 'free' && !dinnerEach && !addonEach;
-  const totalCents = ticketEach != null && (priceMode === 'fixed' || dinnerEach || addonEach || isGuest) ? (ticketEach + dinnerEach + addonEach) * people : null;
+  const totalCents = ticketEach != null && (priceMode === 'fixed' || dinnerEach || addonEach || isGuest || isCommunityGuest) ? (ticketEach + dinnerEach + addonEach) * people : null;
 
   return (
     <form className="evb" onSubmit={submit}>
@@ -189,16 +198,47 @@ export function RsvpForm({
         </fieldset>
       )}
       {guestOn && (
-        <label className="cbx-opt"><input type="checkbox" checked={isGuest} onChange={(e) => setIsGuest(e.target.checked)} /> <span>{L('I’m staying at Villa Layla', 'أنا نازل في فيلا ليلى')}
+        <label className="cbx-opt"><input type="checkbox" checked={isGuest} onChange={(e) => { setIsGuest(e.target.checked); if (e.target.checked) setIsCommunityGuest(false); }} /> <span>{L('I’m staying at Villa Layla', 'أنا نازل في فيلا ليلى')}
           {ex.guestMode === 'free' ? L(' · free', ' · مجانًا') : ex.guestMode !== 'pwyw' && ex.guestUnit != null ? ` · ${money(ex.guestUnit)}` : L(' · pay what you want', ' · ادفع اللي تحبه')}</span></label>
+      )}
+      {communityOn && (
+        <label className="cbx-opt"><input type="checkbox" checked={isCommunityGuest} onChange={(e) => { setIsCommunityGuest(e.target.checked); if (e.target.checked) setIsGuest(false); }} /> <span>{L(`I’m with ${ex.communityName}`, `أنا مع ${ex.communityName}`)}
+          {ex.communityMode === 'free' ? L(' · free', ' · مجانًا') : ex.communityMode !== 'pwyw' && ex.communityUnit != null ? ` · ${money(ex.communityUnit)}` : L(' · pay what you want', ' · ادفع اللي تحبه')}</span></label>
       )}
       {ex.dinnerCents ? (
         <label className={`cbx-opt evb-opt ${ex.dinnerOff ? 'na' : ''}`}><input type="checkbox" checked={dinner && !ex.dinnerOff} disabled={ex.dinnerOff} onChange={(e) => setDinner(e.target.checked)} /> <span>{L('Home-cooked dinner by the pool', 'عشا بيتي جنب البيسين')} · +{money(ex.dinnerCents)} {L('each', 'للفرد')}</span>{ex.dinnerOff && <span className="evb-na">{L('Not available on this day', 'مش متاح اليوم ده')}</span>}</label>
       ) : null}
       {ex.addons.map((a) => (
-        <label key={a.id} className="cbx-opt"><input type="checkbox" checked={addonId === a.id} onChange={(e) => setAddonId(e.target.checked ? a.id : '')} /> <span>{L('Add', 'ضيف')} {a.title}{(isGuest && a.guest != null ? a.guest : a.price) > 0 ? <> · +{money(isGuest && a.guest != null ? a.guest : a.price)} {L('each', 'للفرد')}</> : null}</span></label>
+        <div key={a.id} className="cbx-addon-card rounded-xl border border-cocoa-200/80 bg-white/70 dark:bg-slate-900/60 p-3 space-y-2 my-2">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" className="mt-1" checked={addonId === a.id} onChange={(e) => setAddonId(e.target.checked ? a.id : '')} />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-sm text-cocoa-900 dark:text-cocoa-100">{L('Add', 'أضف')} {a.title}</span>
+                <span className="text-xs font-bold text-cocoa-800 dark:text-cocoa-200 shrink-0" dir="ltr">
+                  {(isGuest && a.guest != null ? a.guest : a.price) > 0 ? `+${money(isGuest && a.guest != null ? a.guest : a.price)} ${L('each', 'للفرد')}` : L('free', 'مجانًا')}
+                </span>
+              </div>
+              {a.summary && <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">{a.summary}</p>}
+            </div>
+          </label>
+          {a.href && (
+            <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
+              {a.time && <span className="text-slate-500 text-[11px]">{a.time}</span>}
+              <a
+                href={a.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 font-semibold text-cocoa-700 hover:text-cocoa-900 dark:text-cocoa-300 underline text-xs ms-auto"
+              >
+                <span>{L('Details & photos ↗', 'التفاصيل والصور ↗')}</span>
+              </a>
+            </div>
+          )}
+        </div>
       ))}
-      {(priceMode === 'pwyw' && !(isGuest && ex.guestMode !== 'pwyw')) || guestPwyw ? (
+      {(priceMode === 'pwyw' && !(isGuest && ex.guestMode !== 'pwyw') && !(isCommunityGuest && ex.communityMode !== 'pwyw')) || guestPwyw || communityPwyw ? (
         <div className="evb-field"><label htmlFor="cb-offer">{L('How much would you like to pay per ticket? (EGP)', 'حابب تدفع كام للتذكرة؟ (جنيه)')}</label>
           <input id="cb-offer" name="offer" type="number" inputMode="decimal" min={0} step="any" required dir="ltr" placeholder={priceCents ? String(priceCents / 100) : '0'} />
           {priceCents ? <small className="evb-fine">{L(`Suggested: ${money(priceCents)}`, `المقترح: ${money(priceCents)}`)}</small> : null}</div>

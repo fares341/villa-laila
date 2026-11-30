@@ -25,6 +25,7 @@ const schema = z.object({
   quantity: z.coerce.number().int().min(1).max(20),
   option: z.string().max(40).optional().nullable(),
   hotelGuest: z.union([z.boolean(), z.string()]).optional(),
+  communityGuest: z.union([z.boolean(), z.string()]).optional(),
   pwyw: z.string().trim().max(12).optional(),
   dinner: z.union([z.boolean(), z.string()]).optional(),
   stayRef: z.string().trim().max(20).optional().nullable(),
@@ -57,11 +58,12 @@ export async function POST(req: NextRequest) {
 
     const v = p.data;
     const isGuest = v.hotelGuest === true || v.hotelGuest === 'on' || v.hotelGuest === 'true';
+    const isCommunity = v.communityGuest === true || v.communityGuest === 'on' || v.communityGuest === 'true';
     const isDinner = v.dinner === true || v.dinner === 'on' || v.dinner === 'true';
 
-    // Hostel guest: how much they will pay for the tickets is required (same rule as the form).
+    // Hostel or community guest: how much they will pay for the tickets is required (same rule as the form).
     let pwywOfferCents: number | null = null;
-    if (isGuest) {
+    if (isGuest || isCommunity) {
       const n = Number(String(v.pwyw ?? '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[,\s]/g, ''));
       // Required only when the event is pay-what-you-want (the booking service checks it).
       if (v.pwyw) {
@@ -78,6 +80,7 @@ export async function POST(req: NextRequest) {
       quantity: v.quantity,
       optionKey: v.option || null,
       isHotelGuest: isGuest,
+      isCommunityGuest: isCommunity,
       stayReference: v.stayRef || null,
       pwywOfferCents,
       dinner: isDinner,
