@@ -40,7 +40,136 @@ export async function queueDirectBooking(reservationId: string, why: string) {
 }
 
 type Step = { step: string; ok: boolean; note?: string; shot?: string };
-const COUNTRY = (() => { try { const d = new Intl.DisplayNames(['en'], { type: 'region' }); return (c: string) => d.of(c) ?? c; } catch { return (c: string) => c; } })();
+
+export const LH_COUNTRIES: readonly string[] = [
+  'Afghanistan', 'Aland Islands', 'Albania', 'Algeria', 'American Samoa', 'Andorra', 'Angola', 'Anguilla', 'Antarctica',
+  'Antigua And Barbuda', 'Argentina', 'Armenia', 'Aruba', 'Australia', 'Austria', 'Azerbaijan', 'Bahamas', 'Bahrain',
+  'Bangladesh', 'Barbados', 'Belarus', 'Belgium', 'Belize', 'Benin', 'Bermuda', 'Bhutan', 'Bolivia', 'Bosnia and Herzegovina',
+  'Botswana', 'Bouvet Island', 'Brazil', 'British Indian Ocean Territory', 'Brunei Darussalam', 'Bulgaria', 'Burkina Faso',
+  'Burundi', 'Cambodia', 'Cameroon', 'Canada', 'Cape Verde', 'Cayman Islands', 'Central African Republic', 'Chad', 'Chile',
+  'China', 'Christmas Island', 'Cocos (Keeling) Islands', 'Colombia', 'Comoros', 'Congo', 'Congo, the Democratic Republic of the',
+  'Cook Islands', 'Costa Rica', "Cote d'Ivoire", 'Croatia', 'Cuba', 'Curacao', 'Cyprus', 'Czech Republic', 'Denmark',
+  'Djibouti', 'Dominica', 'Dominican Republic', 'Ecuador', 'Egypt', 'El Salvador', 'Equatorial Guinea', 'Eritrea', 'Estonia',
+  'Ethiopia', 'Falkland Islands (Malvinas)', 'Faroe Islands', 'Fiji', 'Finland', 'France', 'French Guiana', 'French Polynesia',
+  'French Southern Territories', 'Gabon', 'Gambia', 'Georgia', 'Germany', 'Ghana', 'Gibraltar', 'Greece', 'Greenland',
+  'Grenada', 'Guadeloupe', 'Guam', 'Guatemala', 'Guernsey', 'Guinea', 'Guinea-Bissau', 'Guyana', 'Haiti',
+  'Heard and McDonald Islands', 'Holy See (Vatican City State)', 'Honduras', 'Hong Kong', 'Hungary', 'Iceland', 'India',
+  'Indonesia', 'Iran, Islamic Republic of', 'Iraq', 'Ireland', 'Isle of Man', 'Israel', 'Italy', 'Jamaica', 'Japan',
+  'Jersey', 'Jordan', 'Kazakhstan', 'Kenya', 'Kiribati', "Korea, Democratic People's Republic of", 'Korea, Republic of',
+  'Kuwait', 'Kyrgyzstan', "Lao People's Democratic Republic", 'Latvia', 'Lebanon', 'Lesotho', 'Liberia',
+  'Libyan Arab Jamahiriya', 'Liechtenstein', 'Lithuania', 'Luxembourg', 'Macao', 'Macedonia, The Former Yugoslav Republic Of',
+  'Madagascar', 'Malawi', 'Malaysia', 'Maldives', 'Mali', 'Malta', 'Marshall Islands', 'Martinique', 'Mauritania',
+  'Mauritius', 'Mayotte', 'Mexico', 'Micronesia, Federated States of', 'Moldova, Republic of', 'Monaco', 'Mongolia',
+  'Montenegro', 'Montserrat', 'Morocco', 'Mozambique', 'Myanmar', 'Namibia', 'Nauru', 'Nepal', 'Netherlands',
+  'Netherlands Antilles', 'New Caledonia', 'New Zealand', 'Nicaragua', 'Niger', 'Nigeria', 'Niue', 'Norfolk Island',
+  'Northern Mariana Islands', 'Norway', 'Oman', 'Pakistan', 'Palau', 'Palestinian Territory, Occupied', 'Panama',
+  'Papua New Guinea', 'Paraguay', 'Peru', 'Philippines', 'Pitcairn', 'Poland', 'Portugal', 'Puerto Rico', 'Qatar',
+  'Reunion', 'Romania', 'Russian Federation', 'Rwanda', 'Saint Barthelemy', 'Saint Helena', 'Saint Kitts and Nevis',
+  'Saint Lucia', 'Saint Pierre and Miquelon', 'Saint Vincent and the Grenadines', 'Samoa', 'San Marino',
+  'Sao Tome and Principe', 'Saudi Arabia', 'Senegal', 'Serbia', 'Seychelles', 'Sierra Leone', 'Singapore', 'Sint Maarten',
+  'Slovakia', 'Slovenia', 'Solomon Islands', 'Somalia', 'South Africa', 'South Georgia and the South Sandwich Islands',
+  'Spain', 'Sri Lanka', 'Sudan', 'Suriname', 'Svalbard and Jan Mayen', 'Swaziland', 'Sweden', 'Switzerland',
+  'Syrian Arab Republic', 'Taiwan', 'Tajikistan', 'Tanzania, United Republic of', 'Thailand', 'Timor-Leste', 'Togo',
+  'Tokelau', 'Tonga', 'Trinidad and Tobago', 'Tunisia', 'Turkey', 'Turkmenistan', 'Turks and Caicos Islands', 'Tuvalu',
+  'Uganda', 'Ukraine', 'United Arab Emirates', 'United Kingdom', 'United States', 'United States Minor Outlying Islands',
+  'Uruguay', 'Uzbekistan', 'Vanuatu', 'Venezuela', 'Viet Nam', 'Virgin Islands, British', 'Virgin Islands, U.S.',
+  'Wallis and Futuna', 'Western Sahara', 'Yemen', 'Zambia', 'Zimbabwe',
+];
+
+const ISO_TO_LH: Record<string, string> = {
+  HK: 'Hong Kong',
+  MO: 'Macao',
+  TW: 'Taiwan',
+  PS: 'Palestinian Territory, Occupied',
+  KR: 'Korea, Republic of',
+  KP: "Korea, Democratic People's Republic of",
+  SY: 'Syrian Arab Republic',
+  RU: 'Russian Federation',
+  TZ: 'Tanzania, United Republic of',
+  VN: 'Viet Nam',
+  LA: "Lao People's Democratic Republic",
+  CD: 'Congo, the Democratic Republic of the',
+  CG: 'Congo',
+  CI: "Cote d'Ivoire",
+  CZ: 'Czech Republic',
+  TR: 'Turkey',
+  SZ: 'Swaziland',
+  MM: 'Myanmar',
+  IR: 'Iran, Islamic Republic of',
+  VG: 'Virgin Islands, British',
+  VI: 'Virgin Islands, U.S.',
+  MK: 'Macedonia, The Former Yugoslav Republic Of',
+  BN: 'Brunei Darussalam',
+  FM: 'Micronesia, Federated States of',
+  MD: 'Moldova, Republic of',
+  LY: 'Libyan Arab Jamahiriya',
+  FK: 'Falkland Islands (Malvinas)',
+  VA: 'Holy See (Vatican City State)',
+  CV: 'Cape Verde',
+  RE: 'Reunion',
+  BO: 'Bolivia',
+  VE: 'Venezuela',
+  NL: 'Netherlands',
+  AN: 'Netherlands Antilles',
+  CW: 'Curacao',
+  SX: 'Sint Maarten',
+  BL: 'Saint Barthelemy',
+  SH: 'Saint Helena',
+  KN: 'Saint Kitts and Nevis',
+  LC: 'Saint Lucia',
+  PM: 'Saint Pierre and Miquelon',
+  VC: 'Saint Vincent and the Grenadines',
+  ST: 'Sao Tome and Principe',
+  GS: 'South Georgia and the South Sandwich Islands',
+  UM: 'United States Minor Outlying Islands',
+  WF: 'Wallis and Futuna',
+  EH: 'Western Sahara',
+  TL: 'Timor-Leste',
+  TT: 'Trinidad and Tobago',
+  TC: 'Turks and Caicos Islands',
+};
+
+/**
+ * Maps an ISO 2-letter country code or free-text country name to the EXACT country name
+ * accepted by Little Hotelier (direct-book.com) dropdown.
+ */
+export function lhCountryOf(c: string | null | undefined): string {
+  if (!c) return 'Egypt';
+  const clean = String(c).trim();
+  const upper = clean.toUpperCase();
+  if (ISO_TO_LH[upper]) return ISO_TO_LH[upper];
+
+  // Direct case-insensitive match in LH_COUNTRIES
+  const exact = LH_COUNTRIES.find((x) => x.toLowerCase() === clean.toLowerCase());
+  if (exact) return exact;
+
+  let name = clean;
+  if (/^[A-Za-z]{2}$/.test(clean)) {
+    try {
+      const d = new Intl.DisplayNames(['en'], { type: 'region' });
+      name = d.of(upper) ?? clean;
+    } catch {
+      name = clean;
+    }
+  }
+
+  // Remove common Intl suffixes like " SAR China", " (Burma)", " - Kinshasa"
+  const stripped = name
+    .replace(/\s+SAR\s+China/i, '')
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\s*-\s*.*$/, '')
+    .trim();
+
+  const directMatch = LH_COUNTRIES.find((x) => x.toLowerCase() === stripped.toLowerCase());
+  if (directMatch) return directMatch;
+
+  const partialMatch = LH_COUNTRIES.find((x) =>
+    x.toLowerCase().includes(stripped.toLowerCase()) || stripped.toLowerCase().includes(x.toLowerCase())
+  );
+  if (partialMatch) return partialMatch;
+
+  return 'Egypt';
+}
 
 /**
  * Strips emojis and any non-standard characters that Little Hotelier's form validator rejects ("Invalid characters detected").
@@ -121,9 +250,38 @@ async function choose(page: any, label: RegExp, text: string | null | undefined)
           return true;
         }
 
+        // 3. Fallback: pick the first visible dropdown option if any matched partial query
+        const firstOpt = page.locator('.vs__dropdown-option:visible, [role="option"]:visible').first();
+        if (await firstOpt.count()) {
+          await firstOpt.scrollIntoViewIfNeeded().catch(() => {});
+          await firstOpt.click({ force: true });
+          await page.waitForTimeout(300);
+          return true;
+        }
+
+        // 4. Fallback for Country: clear search, type 'Egypt' and pick it
+        if (/country/i.test(label.source)) {
+          await searchInput.fill('');
+          await searchInput.type('Egypt', { delay: 30 });
+          await page.waitForTimeout(400);
+          const egyptOpt = page.locator('.vs__dropdown-option, [role="option"]')
+            .filter({ hasText: /^\s*Egypt\s*$/i })
+            .first();
+          if (await egyptOpt.count()) {
+            await egyptOpt.scrollIntoViewIfNeeded().catch(() => {});
+            await egyptOpt.click({ force: true });
+            await page.waitForTimeout(300);
+            return true;
+          }
+        }
+
         await page.keyboard.press('Enter');
         await page.waitForTimeout(300);
-        return true;
+
+        const selCount = await selectContainer.locator('.vs__selected').count();
+        if (selCount > 0) return true;
+
+        return false;
       }
     }
 
@@ -517,7 +675,7 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
     await page.waitForTimeout(2000);
 
     // 2. Your details.
-    const guestCountry = addr.country ? COUNTRY(addr.country) : null;
+    const guestCountry = lhCountryOf(addr.country);
     const rawReqParts = [
       cleanBookingText(r.guest_notes),
       r.phone ? `Guest Phone: ${cleanPhone}` : null,
@@ -537,7 +695,7 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
       city: await fill(page, /^city/i, safeCity),
       state: await fill(page, /^state/i, safeState),
       postcode: await fill(page, /^post ?code/i, safePost),
-      country: await choose(page, /country/i, guestCountry || 'Egypt'),
+      country: await choose(page, /country/i, guestCountry),
       arrival: r.arrival_time ? await choose(page, /arrival/i, cleanBookingText(r.arrival_time)) : true,
       requests: await fill(page, /personal requests/i, safeRequests),
     };
