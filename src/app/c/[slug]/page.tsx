@@ -12,7 +12,7 @@ import { PhotoStrip } from './photo-strip';
 import { weeklyMenu, mealDayStatus, dayKey } from '@/services/weekly-menu';
 import { WeekMenuCard } from '@/app/[lang]/events/[slug]/week-menu';
 import { q } from '@/lib/db';
-import { EVENT_COLS, guestModeOf, guestUnitCents } from '@/services/events';
+import { EVENT_COLS, guestModeOf, guestUnitCents, visibleOptions } from '@/services/events';
 import { isBookableDate } from '@/lib/event-dates';
 import { collabGuestUnit, collabCommunityUnit } from '@/services/collabs';
 import { EventsSection } from '@/components/events-section';
@@ -86,6 +86,7 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
           href: `/${lang}/events/${e.slug}`,
           price: Number(e.price_cents),
           guest: guestModeOf(e) === 'none' ? null : guestModeOf(e) === 'pwyw' ? 0 : guestUnitCents(e) ?? Number(e.price_cents),
+          options: (visibleOptions(e) ?? []).map((o) => ({ key: o.key, label: ar ? o.ar || o.en : o.en || o.ar })),
         }))
     : [];
   const extras = {

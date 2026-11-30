@@ -2055,8 +2055,8 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 .eb-daily { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: clamp(12px, 2vw, 20px); }
 .eb-dcard { display: grid; grid-template-rows: auto 1fr; background: #fff; border: 1px solid var(--color-border); border-radius: var(--r); overflow: hidden; text-decoration: none; color: inherit; box-shadow: var(--shadow-sm); transition: transform .25s var(--ease), box-shadow .25s; }
 .eb-dcard:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
-.eb-dimg { aspect-ratio: 4 / 3; background: var(--color-tint); overflow: hidden; }
-.eb-dimg img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .6s var(--ease); }
+.eb-dimg { display: block; position: relative; width: 100%; aspect-ratio: 4 / 3; background: var(--color-tint); overflow: hidden; }
+.eb-dimg img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; transition: transform .6s var(--ease); }
 .eb-dcard:hover .eb-dimg img { transform: scale(1.04); }
 .eb-dbody { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
 .eb-dic { flex: none; width: 34px; height: 34px; fill: none; stroke: var(--color-gold-hover); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -2095,8 +2095,8 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 .eb-items { list-style: none; margin: 0; padding: 0; display: grid; }
 .eb-items li { display: grid; grid-template-columns: minmax(110px, 42%) minmax(0, 1fr); gap: 16px; align-items: center; padding-block: 14px; border-top: 1px solid var(--color-border); }
 .eb-items li:first-child { border-top: 0; padding-top: 0; }
-.eb-iimg { display: block; aspect-ratio: 4 / 3; border-radius: var(--r-sm); overflow: hidden; background: var(--color-tint); }
-.eb-iimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.eb-iimg { display: block; position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--r-sm); overflow: hidden; background: var(--color-tint); }
+.eb-iimg img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
 .eb-items small { display: block; font-size: 14px; color: var(--color-text-secondary); font-weight: 600; text-align: start; }
 .eb-ititle { display: block; margin: 4px 0 6px; font-size: clamp(18px, 2vw, 22px); font-weight: 800; color: var(--color-primary-dark); text-decoration: none; line-height: 1.2; }
 .eb-ititle:hover { text-decoration: underline; }

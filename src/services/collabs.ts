@@ -232,7 +232,7 @@ export type RsvpInput = {
   slug: string; fullName: string; phone: string; email?: string | null; people: number;
   instagram?: string | null; note?: string | null; answers?: Record<string, unknown>;
   offer?: unknown; payMethod?: string | null; proofUrl?: string | null;
-  optionKey?: string | null; isHotelGuest?: boolean; isCommunityGuest?: boolean; dinner?: boolean; addonEventId?: string | null;
+  optionKey?: string | null; isHotelGuest?: boolean; isCommunityGuest?: boolean; dinner?: boolean; addonEventId?: string | null; addonOptionKey?: string | null;
 };
 
 export async function addRsvp(v: RsvpInput) {
@@ -323,9 +323,9 @@ export async function addRsvp(v: RsvpInput) {
       const { makeTicketCode } = await import('./events');
       let code = makeTicketCode();
       for (let i = 0; i < 5 && (await c.query('SELECT 1 FROM event_bookings WHERE ticket_code=$1', [code])).rows[0]; i++) code = makeTicketCode();
-      addonBookingId = (await c.query(`INSERT INTO event_bookings(ticket_code,event_id,event_date,quantity,is_hotel_guest,full_name,email,phone,language,unit_price_cents,total_cents,currency,pay_method,status,staff_note)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'en',$9,$10,$11,'cash','pay_on_site',$12) RETURNING id`,
-        [code, addon.id, day, people, isGuest, name, v.email ? clean(v.email, 120) : '', phone, addonEach, addonEach * people, addon.currency || 'EGP', `With collab: ${ev.title.en || ev.title.ar || ev.partner_name}`])).rows[0].id;
+      addonBookingId = (await c.query(`INSERT INTO event_bookings(ticket_code,event_id,event_date,quantity,is_hotel_guest,full_name,email,phone,language,unit_price_cents,total_cents,currency,pay_method,status,staff_note,option_key)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'en',$9,$10,$11,'cash','pay_on_site',$12,$13) RETURNING id`,
+        [code, addon.id, day, people, isGuest, name, v.email ? clean(v.email, 120) : '', phone, addonEach, addonEach * people, addon.currency || 'EGP', `With collab: ${ev.title.en || ev.title.ar || ev.partner_name}`, v.addonOptionKey || null])).rows[0].id;
     }
     const vals = [name, phone, v.email ? clean(v.email, 120) : null, people, v.instagram ? clean(v.instagram, 60).replace(/^@/, '') : null, v.note ? clean(v.note, 300) : null, JSON.stringify(answers), offer, payMethod, proofUrl, payStatus,
       optionKey, isGuest, dinnerEach > 0, dinnerEach || null, addon?.id ?? null, addonBookingId, total, isCommunity];

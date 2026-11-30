@@ -23,7 +23,7 @@ type Extras = {
   guestMode: string; guestUnit: number | null;
   communityName?: string | null; communityMode?: string; communityUnit?: number | null;
   dinnerCents: number | null; dinnerOff: boolean;
-  addons: { id: string; slug?: string; title: string; summary?: string; image?: string | null; time?: string; href?: string; price: number; guest: number | null }[];
+  addons: { id: string; slug?: string; title: string; summary?: string; image?: string | null; time?: string; href?: string; price: number; guest: number | null; options?: { key: string; label: string }[] }[];
 };
 type Q = { id: string; label: { ar?: string; en?: string }; type: 'text' | 'choice' | 'multi'; options: { ar?: string; en?: string }[]; required: boolean };
 
@@ -67,6 +67,7 @@ export function RsvpForm({
   const [isCommunityGuest, setIsCommunityGuest] = useState(false);
   const [dinner, setDinner] = useState(false);
   const [addonId, setAddonId] = useState('');
+  const [addonOpt, setAddonOpt] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<null | { name: string; people: number; updated: boolean }>(null);
@@ -211,7 +212,7 @@ export function RsvpForm({
       {ex.addons.map((a) => (
         <div key={a.id} className="cbx-addon-card rounded-xl border border-cocoa-200/80 bg-white/70 dark:bg-slate-900/60 p-3 space-y-2 my-2">
           <label className="flex items-start gap-2.5 cursor-pointer">
-            <input type="checkbox" className="mt-1" checked={addonId === a.id} onChange={(e) => setAddonId(e.target.checked ? a.id : '')} />
+            <input type="checkbox" className="mt-1" checked={addonId === a.id} onChange={(e) => { setAddonId(e.target.checked ? a.id : ''); if (e.target.checked && a.options?.length) setAddonOpt(a.options[0].key); else setAddonOpt(''); }} />
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-sm text-cocoa-900 dark:text-cocoa-100">{L('Add', 'أضف')} {a.title}</span>
@@ -222,6 +223,35 @@ export function RsvpForm({
               {a.summary && <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">{a.summary}</p>}
             </div>
           </label>
+          {addonId === a.id && a.options && a.options.length > 0 && (
+            <div className="pt-2 border-t border-cocoa-200/60 space-y-1.5">
+              <span className="text-xs font-semibold text-cocoa-900 dark:text-cocoa-100 block">
+                {L('Choose option:', 'اختار نوع الفطار:')}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {a.options.map((opt) => (
+                  <label
+                    key={opt.key}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition ${
+                      addonOpt === opt.key
+                        ? 'border-primary-600 bg-primary-50 text-primary-900 font-bold dark:bg-primary-950/40 dark:text-primary-200'
+                        : 'border-slate-200 bg-white/60 dark:border-slate-700 dark:bg-slate-800/60'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="addonOptionKey"
+                      value={opt.key}
+                      checked={addonOpt === opt.key}
+                      onChange={() => setAddonOpt(opt.key)}
+                      className="sr-only"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           {a.href && (
             <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
               {a.time && <span className="text-slate-500 text-[11px]">{a.time}</span>}

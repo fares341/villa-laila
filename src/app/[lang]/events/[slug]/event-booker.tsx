@@ -72,6 +72,25 @@ export function EventBooker(props: {
   const [pwywStr, setPwywStr] = useState('');
   const [dinner, setDinner] = useState(false);
   const [addonId, setAddonId] = useState('');
+  const [addonOpt, setAddonOpt] = useState('');
+
+  useEffect(() => {
+    const handler = (e: any) => {
+      const idx = e.detail?.index;
+      if (idx != null && options[idx]) {
+        setOption(options[idx].key);
+      }
+    };
+    window.addEventListener('vl:choose-option', handler);
+    return () => window.removeEventListener('vl:choose-option', handler);
+  }, [options]);
+
+  useEffect(() => {
+    const idx = options.findIndex((o) => o.key === option);
+    if (idx >= 0) {
+      window.dispatchEvent(new CustomEvent('vl:option-changed', { detail: { index: idx, key: option } }));
+    }
+  }, [option, options]);
   const [submitting, setSubmitting] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
 
@@ -410,6 +429,32 @@ export function EventBooker(props: {
                 {a.time && <small>{a.time}</small>}
               </span>
             </label>
+            {addonId === a.id && (a as any).options && (a as any).options.length > 0 && (
+              <div style={{ width: '100%', marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(0,0,0,0.08)' }}>
+                <span style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '6px', color: 'var(--color-primary-dark)' }}>
+                  {ar ? 'اختار نوع الفطار / الاختيار:' : 'Choose option:'}
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {(a as any).options.map((opt: any) => (
+                    <label
+                      key={opt.key}
+                      className={`evb-opt ${addonOpt === opt.key ? 'on' : ''}`}
+                      style={{ padding: '6px 12px', fontSize: '13px', cursor: 'pointer' }}
+                    >
+                      <input
+                        type="radio"
+                        name="addonOption"
+                        value={opt.key}
+                        checked={addonOpt === opt.key}
+                        onChange={() => setAddonOpt(opt.key)}
+                        style={{ position: 'absolute', opacity: 0, width: 0, height: 0 }}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
             <span className="evb-addon-p num" dir="ltr">{hotelGuest && a.guestMode === 'pwyw' ? (ar ? 'ادفع اللي تحبه' : 'pay what you want') : `+${show(hotelGuest && a.guestMode !== 'none' && a.guestPriceCents != null ? a.guestPriceCents : a.priceCents)}`}</span>
             {a.href && (
               <a

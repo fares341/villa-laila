@@ -109,6 +109,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
     return {
       id: a.id, title: tr(a.title, lang), summary: tr(a.summary, lang), image: a.image, priceCents: Number(a.price_cents), guestMode: guestModeOf(a), guestPriceCents: guestUnitCents(a) ?? (a.guest_price_cents == null ? null : Number(a.guest_price_cents)),
       time: `${timeLabel(a.start_time, lang)} – ${timeLabel(a.end_time, lang)}`,
+      options: (a.options ?? []).filter((o: any) => !o.hidden).map((o: any) => ({ key: o.key, label: isAr ? o.ar || o.en : o.en || o.ar })),
       left: Object.fromEntries(a.dates.slice(0, 30).map((d) => [d, a.capacity == null ? null : l[d] ?? 0])),
       // When it runs, so the form can say «only on Mondays» on other days.
       when: scheduleLabel(a, lang, (d) => dateLabel(d, lang)), next: a.dates[0] ? dateLabel(a.dates[0], lang) : null, href: `/${lang}/events/${a.slug}`,

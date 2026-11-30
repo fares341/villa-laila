@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   let answers: Record<string, unknown> = {};
   let offer: unknown = undefined;
   let payMethod = 'cash';
-  let extra: { optionKey: string | null; isHotelGuest: boolean; isCommunityGuest: boolean; dinner: boolean; addonEventId: string | null } = { optionKey: null, isHotelGuest: false, isCommunityGuest: false, dinner: false, addonEventId: null };
+  let extra: { optionKey: string | null; isHotelGuest: boolean; isCommunityGuest: boolean; dinner: boolean; addonEventId: string | null; addonOptionKey: string | null } = { optionKey: null, isHotelGuest: false, isCommunityGuest: false, dinner: false, addonEventId: null, addonOptionKey: null };
   let proofUrl: string | null = null;
   let isHoneypot = false;
 
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
     note = f.get('note') ? String(f.get('note')) : null;
     payMethod = String(f.get('payMethod') || 'cash');
     offer = f.get('offer');
-    extra = { optionKey: String(f.get('optionKey') || '') || null, isHotelGuest: f.get('isHotelGuest') === '1', isCommunityGuest: f.get('isCommunityGuest') === '1', dinner: f.get('dinner') === '1', addonEventId: String(f.get('addonEventId') || '') || null };
+    extra = { optionKey: String(f.get('optionKey') || '') || null, isHotelGuest: f.get('isHotelGuest') === '1', isCommunityGuest: f.get('isCommunityGuest') === '1', dinner: f.get('dinner') === '1', addonEventId: String(f.get('addonEventId') || '') || null, addonOptionKey: String(f.get('addonOptionKey') || '') || null };
 
     const rawAnswers = f.get('answers');
     if (typeof rawAnswers === 'string') {
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
     offer = b.offer;
     payMethod = String(b.payMethod || 'cash');
     proofUrl = b.proofUrl ? String(b.proofUrl) : null;
-    extra = { optionKey: b.optionKey ? String(b.optionKey) : null, isHotelGuest: !!b.isHotelGuest, isCommunityGuest: !!b.isCommunityGuest, dinner: !!b.dinner, addonEventId: b.addonEventId ? String(b.addonEventId) : null };
+    extra = { optionKey: b.optionKey ? String(b.optionKey) : null, isHotelGuest: !!b.isHotelGuest, isCommunityGuest: !!b.isCommunityGuest, dinner: !!b.dinner, addonEventId: b.addonEventId ? String(b.addonEventId) : null, addonOptionKey: b.addonOptionKey ? String(b.addonOptionKey) : null };
   }
 
   if (isHoneypot) return NextResponse.json({ ok: true });
