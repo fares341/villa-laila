@@ -65,7 +65,21 @@ export function EventsBoard({ lang, board, heading = 'h2', id = 'events', commun
                   <span className="eb-dimg">{d.image && <img src={d.image} alt="" loading="lazy" />}</span>
                   <span className="eb-dbody">
                     <svg className="eb-dic" viewBox="0 0 24 24" aria-hidden>{IC[d.icon]}</svg>
-                    <span className="eb-dtxt"><b>{d.title}</b><small>{d.schedule} · <span dir={ar ? "rtl" : "ltr"}>{d.time}</span></small></span>
+                    <span className="eb-dtxt">
+                      <b>{d.title}</b>
+                      <small>{d.schedule} · <span dir={ar ? "rtl" : "ltr"}>{d.time}</span></small>
+                      <div className="eb-dprices">
+                        <span className="eb-dp-vis">
+                          <small>{ar ? 'لغير النزلاء: ' : 'Visitors: '}</small>
+                          <b>{d.price}</b>
+                        </span>
+                        <span className="eb-dp-sep">·</span>
+                        <span className="eb-dp-gst">
+                          <small>{ar ? 'للنزلاء: ' : 'Guests: '}</small>
+                          <b>{d.guestPrice || d.price}</b>
+                        </span>
+                      </div>
+                    </span>
                     <span className="eb-go"><Arrow /></span>
                   </span>
                 </a>

@@ -57,9 +57,10 @@ export function EventBooker(props: {
   /** Meals switched off on a date (Weekly menu → Day by day): dinner, and breakfast choices by key. */
   mealDays?: Record<string, { dinner?: 'hidden' | 'unavailable'; opts?: Record<string, 'hidden' | 'unavailable'> }>;
   addons?: { id: string; title: string; summary?: string; image?: string | null; priceCents: number; guestMode: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPriceCents: number | null; time: string; left: Record<string, number | null>; when?: string; next?: string | null; href?: string }[];
+  hasBreakfastPair?: boolean;
 }) {
   const { mealDays = {} } = props;
-  const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [] } = props;
+  const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [], hasBreakfastPair = false } = props;
   const show = (c: number) => (view ? showPrice(c, currency, view, lang) : fmt(c, currency, lang === 'ar'));
   const foreign = !!view && view.cur !== currency.toUpperCase();
   const ar = lang === 'ar';
@@ -323,7 +324,7 @@ export function EventBooker(props: {
             <button type="button" aria-label={ar ? 'أكثر' : 'More'} onClick={() => setQty((q) => Math.min(maxQty, q + 1))} disabled={qty >= maxQty}>+</button>
           </div>
         </div>
-        {options.length > 0 && (
+        {options.length > 0 && !hasBreakfastPair && (
           <div className="evb-opts" role="radiogroup" aria-label={ar ? 'النوع' : 'Option'}>
             {options.filter((o) => optOff(o.key) !== 'hidden').map((o) => {
               const na = optOff(o.key) === 'unavailable';
@@ -336,7 +337,10 @@ export function EventBooker(props: {
             })}
           </div>
         )}
-        {options.some((o) => isMealOption(o.label)) && !(dinnerCents != null && dinnerCents > 0) && <MealLink ar={ar} meal={dayMeal} day={dayName} onOpen={() => setMealOpen(true)} />}
+        {hasBreakfastPair && (
+          <input type="hidden" name="option" value={option} />
+        )}
+        {!hasBreakfastPair && options.some((o) => isMealOption(o.label)) && !(dinnerCents != null && dinnerCents > 0) && <MealLink ar={ar} meal={dayMeal} day={dayName} onOpen={() => setMealOpen(true)} />}
         {guestMode !== 'none' && (
         <label className="evb-check">
           <input
@@ -520,7 +524,11 @@ export function EventBooker(props: {
           {chosen && <small>{chosen.label} · {n} {ar ? (n === 1 ? 'فرد' : 'أفراد') : n === 1 ? 'person' : 'people'}</small>}
           <ul className="evb-lines">
             <li>
-              <span>{ar ? 'التذاكر' : 'Tickets'}{!pwywMode && <small> {ar ? `(${n} ${n === 1 ? 'فرد' : 'أفراد'})` : `${n} × ${show(unit)}`}</small>}</span>
+              <span>
+                {ar ? 'التذاكر' : 'Tickets'}
+                {option && options.find((o) => o.key === option) ? <small className="evb-opt-tag"> ({options.find((o) => o.key === option)?.label})</small> : null}
+                {!pwywMode && <small> {ar ? `(${n} ${n === 1 ? 'فرد' : 'أفراد'})` : `${n} × ${show(unit)}`}</small>}
+              </span>
               <b className={pwywMode && pwyw == null ? '' : 'num'} dir={(pwywMode && pwyw == null) || ar ? undefined : 'ltr'}>{pwywMode ? (pwyw != null ? show(pwyw) : (ar ? 'ادفع اللي تحبه' : 'Pay what you want')) : show(unit * n)}</b>
             </li>
             {addon && (

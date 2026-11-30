@@ -2055,7 +2055,7 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 .eb-daily { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: clamp(12px, 2vw, 20px); }
 .eb-dcard { display: grid; grid-template-rows: auto 1fr; background: #fff; border: 1px solid var(--color-border); border-radius: var(--r); overflow: hidden; text-decoration: none; color: inherit; box-shadow: var(--shadow-sm); transition: transform .25s var(--ease), box-shadow .25s; }
 .eb-dcard:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
-.eb-dimg { display: block; position: relative; width: 100%; aspect-ratio: 4 / 3; background: var(--color-tint); overflow: hidden; }
+.eb-dimg { display: block; position: relative; width: 100%; aspect-ratio: 2 / 1; background: var(--color-tint); overflow: hidden; }
 .eb-dimg img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; transition: transform .6s var(--ease); }
 .eb-dcard:hover .eb-dimg img { transform: scale(1.04); }
 .eb-dbody { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
@@ -2095,7 +2095,7 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 .eb-items { list-style: none; margin: 0; padding: 0; display: grid; }
 .eb-items li { display: grid; grid-template-columns: minmax(110px, 42%) minmax(0, 1fr); gap: 16px; align-items: center; padding-block: 14px; border-top: 1px solid var(--color-border); }
 .eb-items li:first-child { border-top: 0; padding-top: 0; }
-.eb-iimg { display: block; position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--r-sm); overflow: hidden; background: var(--color-tint); }
+.eb-iimg { display: block; position: relative; width: 100%; aspect-ratio: 2 / 1; border-radius: var(--r-sm); overflow: hidden; background: var(--color-tint); }
 .eb-iimg img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
 .eb-items small { display: block; font-size: 14px; color: var(--color-text-secondary); font-weight: 600; text-align: start; }
 .eb-ititle { display: block; margin: 4px 0 6px; font-size: clamp(18px, 2vw, 22px); font-weight: 800; color: var(--color-primary-dark); text-decoration: none; line-height: 1.2; }
@@ -2119,3 +2119,10 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 }
 .eb-wa { display: flex; justify-content: center; margin-top: clamp(18px, 3vw, 28px); }
 @media (max-width: 480px) { .eb-dow { font-size: 11.5px; } }
+
+.eb-dprices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.3; }
+.eb-dp-vis small, .eb-dp-gst small { color: var(--color-text-secondary); font-size: 12px; }
+.eb-dp-vis b { color: var(--color-primary-dark); font-weight: 700; }
+.eb-dp-gst b { color: var(--color-gold-hover); font-weight: 700; }
+.eb-dp-sep { color: var(--color-border); }
+.evb-opt-tag { font-size: 12px; font-weight: 700; color: var(--color-primary-dark); }

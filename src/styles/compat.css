@@ -129,6 +129,7 @@
 .no-flexgap .eb-day i > * + * { margin-inline-start: 3px; }
 .no-flexgap .eb-legend > * + * { margin-inline-start: 16px; margin-bottom: 6px; }
 .no-flexgap .eb-legend span > * + * { margin-inline-start: 6px; }
+.no-flexgap .eb-dprices > * + * { margin-inline-start: 6px; margin-bottom: 6px; }
 .no-flexgap .cbx-partner dd > * + * { margin-inline-start: 10px; }
 .no-flexgap .cb-strip > * + * { margin-inline-start: 12px; }
 .no-flexgap .cb-dots > * + * { margin-inline-start: 6px; }

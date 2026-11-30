@@ -1,10 +1,10 @@
 import { todayLocal } from '@/lib/dates';
 import { scheduleLabel, timeLabel, dateLabel, upcomingDates } from '@/lib/event-dates';
 import { tr, listPublicEvents, type PublicEvent } from './events';
-import { collabCards } from './event-view';
+import { collabCards, priceLabel, guestPriceText } from './event-view';
 
 export type DailyIcon = 'pool' | 'breakfast' | 'dinner' | 'star';
-export type DailyCard = { slug: string; title: string; image: string | null; schedule: string; time: string; href: string; icon: DailyIcon };
+export type DailyCard = { slug: string; title: string; image: string | null; schedule: string; time: string; href: string; icon: DailyIcon; price: string; guestPrice: string | null };
 /** One event on one date of the calendar. kind: a one-off event, a repeating one, or a collab. */
 export type CalItem = { date: string; title: string; time: string; image: string | null; href: string; kind: 'event' | 'weekly' | 'collab'; partner?: string; soldOut?: boolean };
 export type EventsBoard = { daily: DailyCard[]; items: CalItem[]; today: string };
@@ -32,7 +32,9 @@ export async function eventsBoard(lang: string): Promise<EventsBoard> {
     const title = tr(e.title, lang);
     const time = `${timeLabel(e.start_time, lang)} – ${timeLabel(e.end_time, lang)}`;
     if (isDaily(e)) {
-      daily.push({ slug: e.slug, title, image: e.image, schedule: scheduleLabel(e, lang, (d) => dateLabel(d, lang)), time, href: `/${lang}/events/${e.slug}`, icon: iconOf(e) });
+      const price = priceLabel(Number(e.price_cents), e.currency || 'EGP', lang);
+      const guestPrice = guestPriceText(e, lang);
+      daily.push({ slug: e.slug, title, image: e.image, schedule: scheduleLabel(e, lang, (d) => dateLabel(d, lang)), time, href: `/${lang}/events/${e.slug}`, icon: iconOf(e), price, guestPrice });
       continue;
     }
     for (const d of upcomingDates(e, 120, new Date(), 122)) {

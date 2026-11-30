@@ -9,7 +9,7 @@ const t = (x: { ar?: string; en?: string } | undefined, ar: boolean) => (ar ? x?
  * The villa's two breakfasts (the same every day), side by side in the gold menu frame: each photo shown whole,
  * its name and a few points about it. Clicking either breakfast selects it in the booking form!
  */
-export function BreakfastPair({ ar, meals }: { ar: boolean; meals: DayMenu[] }) {
+export function BreakfastPair({ ar, meals, priceLabel, guestPriceLabel }: { ar: boolean; meals: DayMenu[]; priceLabel?: string | null; guestPriceLabel?: string | null }) {
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
 
   useEffect(() => {
@@ -58,6 +58,16 @@ export function BreakfastPair({ ar, meals }: { ar: boolean; meals: DayMenu[] }) 
                 {pts.length > 0
                   ? <ul className="evmeal-pts">{pts.map((x, k) => <li key={k}>{x}</li>)}</ul>
                   : dishes.length > 0 && <p className="evmeal-desc">{dishes.join(' · ')}</p>}
+                {priceLabel && (
+                  <p className="evmeal-price" style={{ marginTop: '8px', fontSize: '13px', fontWeight: 600 }}>
+                    <span>{priceLabel}</span>
+                    {guestPriceLabel && (
+                      <span style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--color-gold-hover)' }}>
+                        {ar ? `للنزلاء: ${guestPriceLabel}` : `Guests: ${guestPriceLabel}`}
+                      </span>
+                    )}
+                  </p>
+                )}
               </figcaption>
             </figure>
           );

@@ -184,7 +184,12 @@ export default async function EventPage({ params, searchParams }: { params: Prom
 
           <div className="evd-side">
           {breakfasts.length > 0 && (
-            <BreakfastPair ar={isAr} meals={breakfasts} />
+            <BreakfastPair
+              ar={isAr}
+              meals={breakfasts}
+              priceLabel={showPrice(ev.price_cents, ev.currency, view, lang)}
+              guestPriceLabel={guestUnitCents(ev) != null ? showPrice(guestUnitCents(ev)!, ev.currency, view, lang) : null}
+            />
           )}
           {ev.dinner_cents ? (
             <WeekMenuCard ar={isAr} menu={dinnerMenu} dayStatus={dinnerDays} dates={dates} initialDate={initialDate} today={todayLocal()} priceLabel={showPrice(ev.dinner_cents, ev.currency, view, lang)} />
@@ -214,6 +219,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               </div>
             ) : (
               <EventBooker
+                hasBreakfastPair={breakfasts.length > 0}
                 mealDays={mealDays}
                 lang={lang}
                 slug={ev.slug}
