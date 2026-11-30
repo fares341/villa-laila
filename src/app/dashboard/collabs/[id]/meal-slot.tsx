@@ -146,8 +146,7 @@ export function MealSlot({
             {chosen && (
               <div className="rounded-lg bg-cocoa-50 p-3 text-base leading-relaxed">
                 <b>{chosen.titleEn || chosen.titleAr}</b>{chosen.titleAr && chosen.titleEn && <span className="text-slate-700"> · <bdi>{chosen.titleAr}</bdi></span>}
-                {chosen.points && <ul className="mt-1 list-disc ps-5 text-[15px] text-slate-700">{chosen.points.split('
-').map((p, k) => <li key={k}>{p}</li>)}</ul>}
+                {chosen.points && <ul className="mt-1 list-disc ps-5 text-[15px] text-slate-700">{chosen.points.split(/\r?\n/).map((p, k) => <li key={k}>{p}</li>)}</ul>}
               </div>
             )}
             <div>
