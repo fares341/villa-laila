@@ -11,7 +11,7 @@ import { RichTextarea } from '@/components/rich-textarea';
 import { getCollab, listRsvps, answerText, ticketMoney, partnerNames, type Collab, type CollabQuestion } from '@/services/collabs';
 import { siteBase } from '@/lib/base-url';
 import { weeklyMenu, WEEKDAYS, BREAKFAST_SLOTS } from '@/services/weekly-menu';
-import { MealSlot, type MenuChoice } from './meal-slot';
+import { MealsEditor, type MenuChoice } from './meal-slot';
 import { QuestionsEditor } from './questions-editor';
 import { VideoCover } from './video-cover';
 import { RegularVideo } from './regular-video';
@@ -39,7 +39,7 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
   const going = rsvps.filter((r) => r.status === 'going');
   const people = going.reduce((s, r) => s + Number(r.people), 0);
   const link = isNew ? '' : `${await siteBase().catch(() => '')}/c/${c.slug}`;
-  const meals = [...(c.meals ?? []), { title: {}, points: {}, img: null }, { title: {}, points: {}, img: null }].slice(0, 8);
+  const meals = (c.meals ?? []).map((m: any) => ({ ...m, title: m.title ?? {}, points: m.points ?? {}, img: m.img ?? null, from: m.from ?? null, price_cents: m.price_cents ?? null }));
   // The villa's weekly menu (dinner and breakfast), to pick a meal from instead of uploading one.
   const choices: MenuChoice[] = [];
   for (const meal of ['dinner', 'breakfast'] as const) {
@@ -155,10 +155,8 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
               <p className="mt-1 text-xs text-slate-500">Untick «keep» to remove a photo. Big phone photos are made lighter before saving, so you can add many at once. Without a cover, the first photo is the big one at the top.</p>
             </Card>
             <Card title="Meals of the night (optional)">
-              <p className="mb-3 text-xs text-slate-500">Pick one of Villa Layla’s weekly menu meals, or add a meal of its own (photo, name, up to 6 points). Shown like our menu, in a gold frame. Empty slots are skipped.</p>
-              <div className="space-y-4">
-                {meals.map((m, i) => <MealSlot key={i} i={i} m={m as any} choices={choices} />)}
-              </div>
+              <p className="mb-3 text-xs text-slate-500">Pick one of Villa Layla’s weekly menu meals, or add a meal of its own (photo, name, up to 6 points, optional price). Shown like our menu, in a gold frame. Empty slots are skipped.</p>
+              <MealsEditor initial={meals} choices={choices} />
             </Card>
             <Card title="Extra questions on the ticket form (optional)">
               <p className="mb-3 text-xs text-slate-500">Asked after name, phone{c.ask_email ? ', e-mail' : ''} and tickets. Type: a written answer, one choice, or several choices (checkboxes). Choices one per line; Arabic and English lines in the same order. «Add a question» for one more; an empty question is skipped.</p>

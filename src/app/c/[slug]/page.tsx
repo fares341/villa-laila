@@ -228,11 +228,15 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
                 <div className="cb-meals">
                   {meals.map((m, i) => {
                     const pts = t(m.points, ar).split(/\n+/).filter(Boolean);
+                    const mealMoney = (cents: number) => (ar ? `${(cents / 100).toLocaleString('en-US')} ج.م` : `EGP ${(cents / 100).toLocaleString('en-US')}`);
                     return (
                       <article key={i} className="cb-meal">
                         {m.img && <img src={m.img} alt={t(m.title, ar)} loading="lazy" />}
-                        <div>
-                          <h3>{t(m.title, ar)}</h3>
+                        <div className="cb-meal-body">
+                          <div className="cb-meal-head">
+                            <h3>{t(m.title, ar)}</h3>
+                            {m.price_cents ? <span className="cb-meal-price" dir="ltr">{mealMoney(m.price_cents)}</span> : null}
+                          </div>
                           {pts.length > 0 && <ul>{pts.map((p, j) => <li key={j}>{p}</li>)}</ul>}
                         </div>
                       </article>

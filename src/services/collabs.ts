@@ -13,7 +13,7 @@ export type Loc = { ar?: string; en?: string };
 /** An extra question on the ticket form: free text, one choice, or several choices (checkboxes). */
 export type CollabQuestion = { id: string; label: Loc; type: 'text' | 'choice' | 'multi'; options: Loc[]; required: boolean };
 export type PriceMode = 'free' | 'pwyw' | 'fixed';
-export type CollabMeal = { title: Loc; points: Loc; img: string | null; from?: string | null };
+export type CollabMeal = { title: Loc; points: Loc; img: string | null; from?: string | null; price_cents?: number | null };
 export type CoPartner = { name: string; logo: string | null; link: string | null };
 
 /** Every partner of a collab, the main one first. */
@@ -93,7 +93,7 @@ export type CollabInput = {
   questions?: { labelAr: string; labelEn: string; type: string; optionsAr: string; optionsEn: string; required: boolean; id?: string }[];
   priceMode?: string; price?: string; signupMode?: string; signupUrl?: string; waGroup?: string; mapUrl?: string;
   logo?: Upload | null; cover?: Upload | null; removeCover?: boolean; innerCover?: Upload | null; removeInnerCover?: boolean; coverVideo?: string; removeCoverVideo?: boolean; newPhotos?: Upload[]; keepPhotos?: string[];
-  meals?: { titleAr: string; titleEn: string; pointsAr: string; pointsEn: string; img: string | null; photo?: Upload | null; remove?: boolean; pick?: string }[];
+  meals?: { titleAr: string; titleEn: string; pointsAr: string; pointsEn: string; img: string | null; photo?: Upload | null; remove?: boolean; pick?: string; price?: string }[];
   payMethods?: string[]; partnerInstapayAddress?: string; partnerInstapayName?: string; partnerInstapayPhone?: string; partnerInstapayLink?: string;
   regularVideo?: string; removeRegularVideo?: boolean;
   /** Other partners, in order. A row without a name is dropped; `logo` is a new upload, `keepLogo` the one it had. */
@@ -125,19 +125,20 @@ export async function saveCollab(v: CollabInput, actor: string): Promise<string>
   const meals: CollabMeal[] = [];
   for (const m of v.meals ?? []) {
     if (m.remove) continue;
+    const priceCents = m.price && Number(m.price) > 0 ? Math.round(Number(m.price) * 100) : null;
     const pk = /^(dinner|breakfast):([0-6])$/.exec(m.pick ?? '');
     if (pk) {
       const { weeklyMenu } = await import('./weekly-menu');
       const d = (await weeklyMenu(pk[1] as 'dinner' | 'breakfast'))[Number(pk[2])];
       if (d && (d.title.ar || d.title.en)) {
         const pts = (x: 'ar' | 'en') => points(d.description[x] || d.dishes.map((y) => y[x] || '').filter(Boolean).join('\n'));
-        meals.push({ title: { ar: d.title.ar ?? '', en: d.title.en ?? '' }, points: { ar: pts('ar'), en: pts('en') }, img: d.img, from: m.pick });
+        meals.push({ title: { ar: d.title.ar ?? '', en: d.title.en ?? '' }, points: { ar: pts('ar'), en: pts('en') }, img: d.img, from: m.pick, price_cents: priceCents });
       }
       continue;
     }
     const t = { ar: clean(m.titleAr, 80), en: clean(m.titleEn, 80) };
     if (!t.ar && !t.en) continue;
-    meals.push({ title: t, points: { ar: points(m.pointsAr), en: points(m.pointsEn) }, img: m.photo ? await savePhoto(m.photo) : m.img });
+    meals.push({ title: t, points: { ar: points(m.pointsAr), en: points(m.pointsEn) }, img: m.photo ? await savePhoto(m.photo) : m.img, price_cents: priceCents });
   }
 
   const payMethods = (v.payMethods && v.payMethods.length ? v.payMethods : ['cash']).filter((m) => ['cash', 'instapay', 'paymob'].includes(m));

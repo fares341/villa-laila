@@ -26,6 +26,7 @@ export async function collabSaveAction(f: FormData) {
         titleAr: S(f, `m${i}_titleAr`), titleEn: S(f, `m${i}_titleEn`), pointsAr: S(f, `m${i}_pointsAr`), pointsEn: S(f, `m${i}_pointsEn`),
         img: S(f, `m${i}_img`) || null, photo: await fileOf(f.get(`m${i}_photo`)), remove: f.get(`m${i}_remove`) === 'on',
         pick: S(f, `m${i}_mode`) === 'menu' ? S(f, `m${i}_pick`) : '',
+        price: S(f, `m${i}_price`),
       });
     }
     const photos: Upload[] = [];

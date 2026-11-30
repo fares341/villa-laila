@@ -172,7 +172,7 @@ export function RsvpForm({
           ? L('Free ticket · takes 20 seconds, no payment now.', 'تذكرة مجانية · هتاخد ٢٠ ثانية ومفيش دفع دلوقتي.')
           : priceMode === 'fixed' && priceCents
             ? (hasInstapay && !hasCash
-                ? L(`Ticket ${money(priceCents)} · transfer via InstaPay to partner.`, `التذكرة ${money(priceCents)} · الدفع عبر إنستاباي مباشرة للشريك.`)
+                ? L(`Ticket ${money(priceCents)} · transfer via InstaPay to ${partner}.`, `التذكرة ${money(priceCents)} · الدفع عبر إنستاباي مباشرة لـ ${partner}.`)
                 : L(`Ticket ${money(priceCents)} · choose your payment method below.`, `التذكرة ${money(priceCents)} · اختار طريقة الدفع بالأسفل.`))
             : L('Pay what you want · choose your payment method below.', 'ادفع اللي تحبه · اختار طريقة الدفع بالأسفل.')}
       </p>
