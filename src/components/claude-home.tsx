@@ -123,6 +123,9 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
 
   // Rooms Filter
   const [roomFilter, setRoomFilter] = useState('all');
+  // Rooms: the first 6 are shown until «See all»; full rooms show the first date they are free again.
+  const [showAllRooms, setShowAllRooms] = useState(false);
+  const [nextFree, setNextFree] = useState<Record<string, string>>({});
   const [favs, setFavs] = useState<Set<string>>(new Set());
   const [modalRoom, setModalRoom] = useState<any | null>(null);
   const [modalPhotoIdx, setModalPhotoIdx] = useState(0);
@@ -161,6 +164,11 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
         const data = await res.json();
         if (active && data.rooms) {
           setLiveRates(data.rooms);
+          const full = Object.entries(data.rooms as LiveRoomStatusMap).filter(([, v]) => !v.available).map(([k]) => k);
+          if (full.length && depart && depart > queryIn) {
+            fetch(`/api/room-prices/next-free?checkIn=${encodeURIComponent(queryIn)}&checkOut=${encodeURIComponent(depart)}&guests=${encodeURIComponent(guests)}&codes=${encodeURIComponent(full.join(','))}`)
+              .then((r) => (r.ok ? r.json() : null)).then((d) => { if (active && d?.next) setNextFree(d.next); }).catch(() => {});
+          } else if (active) setNextFree({});
         }
       } catch (err) {
         // silent fallback to current cached rates
@@ -565,6 +573,31 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
   ];
   // Room photos are managed in the dashboard (Website → Room photos); the list above is the fallback.
   const ALL_ROOMS = BASE_ROOMS.map((r) => (roomPhotos[r.slug]?.length ? { ...r, photos: roomPhotos[r.slug] } : r));
+
+  // «1–3 Dec» for the dates in the booking bar, «5 Dec» for one day.
+  const dfmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(isAr ? 'ar-EG-u-nu-latn' : 'en-GB', { ...o, timeZone: 'UTC' }).format(new Date(iso + 'T12:00:00Z'));
+  const shortDay = (iso: string) => dfmt(iso, { day: 'numeric', month: 'short' });
+  const rangeLabel = () => {
+    if (!arrive) return '';
+    if (!depart || depart <= arrive) return shortDay(arrive);
+    return arrive.slice(0, 7) === depart.slice(0, 7) ? `${dfmt(arrive, { day: 'numeric' })}–${shortDay(depart)}` : `${shortDay(arrive)} – ${shortDay(depart)}`;
+  };
+  const availLabel = (ok: boolean, beds: number | null | undefined, next?: string, dorm = false) => {
+    const range = rangeLabel();
+    if (ok) {
+      // «Only N left» is about beds in a dorm; a private room type is one room.
+      if (dorm && beds && beds <= 2) return isAr ? `متبقي ${beds} بس · ${range}` : `Only ${beds} left · ${range}`;
+      return range ? (isAr ? `متاح ${range}` : `Free on ${range}`) : (isAr ? 'متاح' : 'Available');
+    }
+    if (next) return isAr ? `متاح من ${shortDay(next)}` : `Free from ${shortDay(next)}`;
+    return range ? (isAr ? `مكتمل ${range} · جرّب تواريخ تانية` : `Full on ${range} · try other dates`) : (isAr ? 'جرّب تواريخ تانية' : 'Try other dates');
+  };
+  // Move the booking bar to the first free date, keeping the same number of nights.
+  const jumpTo = (iso: string) => {
+    const nights = arrive && depart && depart > arrive ? Math.round((Date.parse(depart) - Date.parse(arrive)) / 86400000) : 2;
+    const end = new Date(Date.parse(iso + 'T12:00:00Z') + nights * 86400000).toISOString().slice(0, 10);
+    setArrive(iso); setDepart(end);
+  };
 
   const filteredRooms = ALL_ROOMS.filter((r) => {
     if (roomFilter === 'all') return true;
@@ -1043,17 +1076,15 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
           <div className="tabs">
             {[
               ['all', isAr ? 'الكل' : 'All', ALL_ROOMS.length],
-              ['private', isAr ? 'غرف خاصة' : 'Private', 10],
-              ['king', isAr ? 'سرير كينج' : 'King bed', undefined],
-              ['twin', isAr ? 'سريران منفصلان' : 'Twin beds', undefined],
-              ['dorms', isAr ? 'عنابر' : 'Dorms', 5],
-              ['women', isAr ? 'للسيدات فقط' : 'Women only', undefined],
+              ['private', isAr ? 'غرف خاصة' : 'Private', ALL_ROOMS.filter((r) => r.kind === 'private').length],
+              ['dorms', isAr ? 'عنابر' : 'Dorms', ALL_ROOMS.filter((r) => r.kind === 'dorm').length],
+              ['women', isAr ? 'للسيدات فقط' : 'Women only', ALL_ROOMS.filter((r) => r.who === 'women').length],
             ].map(([k, label, count]) => (
               <button
                 key={k as string}
                 className="tab"
                 aria-pressed={roomFilter === k}
-                onClick={() => setRoomFilter(k as string)}
+                onClick={() => { setRoomFilter(k as string); setShowAllRooms(false); }}
               >
                 {label} {count !== undefined && <span className="n">{count}</span>}
               </button>
@@ -1062,7 +1093,7 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
 
           {/* Room Cards Grid */}
           <div className="cards">
-            {filteredRooms.map((r) => {
+            {(showAllRooms ? filteredRooms : filteredRooms.slice(0, 6)).map((r) => {
               const dorm = !!r.perBed;
               const live = liveRates[r.slug];
               const effectivePrice = live?.price && live.price > 0 ? live.price : r.price;
@@ -1083,13 +1114,9 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
 
                     {/* Live Availability Badge from Hostelworld */}
                     {live && (
-                      <span className={`live-avail ${isAvailable ? 'ok' : 'full'}`}>
-                        {isAvailable && <span className="live-dot" />}
-                        {!isAvailable
-                          ? isAr ? 'مكتمل اليوم' : 'Sold out today'
-                          : bedsLeft && bedsLeft <= 2
-                          ? isAr ? `متبقي ${bedsLeft} فقط` : `Only ${bedsLeft} left`
-                          : isAr ? 'متاح للحجز' : 'Available'}
+                      <span className={`live-avail ${isAvailable ? 'ok' : 'soon'}`}>
+                        <span className="live-dot" />
+                        {availLabel(isAvailable, bedsLeft, nextFree[r.slug], dorm)}
                       </span>
                     )}
 
@@ -1151,8 +1178,8 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
                         >
                           {isAr ? 'التفاصيل' : 'Details'}
                         </button>
-                        <button className="btn btn-primary" onClick={scrollToBook}>
-                          {isAvailable ? (isAr ? 'احجز' : 'Book') : (isAr ? 'اختر تواريخ' : 'Dates')}
+                        <button className="btn btn-primary" onClick={() => { if (!isAvailable && nextFree[r.slug]) jumpTo(nextFree[r.slug]); scrollToBook(); }}>
+                          {isAvailable ? (isAr ? 'احجز' : 'Book') : nextFree[r.slug] ? (isAr ? `من ${shortDay(nextFree[r.slug])}` : `From ${shortDay(nextFree[r.slug])}`) : (isAr ? 'اختر تواريخ' : 'Dates')}
                         </button>
                       </div>
                     </div>
@@ -1161,6 +1188,13 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
               );
             })}
           </div>
+          {!showAllRooms && filteredRooms.length > 6 && (
+            <div className="rooms-more">
+              <button className="btn btn-line" onClick={() => setShowAllRooms(true)}>
+                {isAr ? `اعرض الكل (${filteredRooms.length})` : `See all ${filteredRooms.length} ${roomFilter === 'dorms' ? 'dorms' : roomFilter === 'private' ? 'rooms' : 'rooms & dorms'}`}
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -1227,15 +1261,11 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
 
                   {modalRoom.isAvailable !== undefined && (
                     <span
-                      className={`live-avail ${modalRoom.isAvailable ? 'ok' : 'full'}`}
+                      className={`live-avail ${modalRoom.isAvailable ? 'ok' : 'soon'}`}
                       style={{ position: 'static' }}
                     >
-                      {modalRoom.isAvailable && <span className="live-dot" />}
-                      {!modalRoom.isAvailable
-                        ? isAr ? 'مكتمل اليوم' : 'Sold out today'
-                        : modalRoom.bedsLeft && modalRoom.bedsLeft <= 2
-                        ? isAr ? `متبقي ${modalRoom.bedsLeft} فقط` : `Only ${modalRoom.bedsLeft} left`
-                        : isAr ? 'متاح للحجز' : 'Available'}
+                      <span className="live-dot" />
+                      {availLabel(!!modalRoom.isAvailable, modalRoom.bedsLeft, nextFree[modalRoom.slug], !!modalRoom.perBed)}
                     </span>
                   )}
                 </div>

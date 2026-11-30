@@ -605,6 +605,15 @@
   color: #b91c1c;
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
+/* Full on the chosen dates: calm gold, with the next free date (not a red «sold out») */
+.live-avail.soon {
+  background: rgba(255, 255, 255, 0.95);
+  color: #8A5A16;
+  border: 1px solid rgba(210, 154, 69, 0.45);
+}
+.live-avail.soon .live-dot { background: var(--color-gold, #D29A45); }
+.rooms-more { display: flex; justify-content: center; margin-top: clamp(20px, 3vw, 32px); }
+.rooms-more .btn { min-width: 240px; }
 .live-dot {
   width: 6px;
   height: 6px;
