@@ -14,6 +14,14 @@ export type Loc = { ar?: string; en?: string };
 export type CollabQuestion = { id: string; label: Loc; type: 'text' | 'choice' | 'multi'; options: Loc[]; required: boolean };
 export type PriceMode = 'free' | 'pwyw' | 'fixed';
 export type CollabMeal = { title: Loc; points: Loc; img: string | null; from?: string | null };
+export type CoPartner = { name: string; logo: string | null; link: string | null };
+
+/** Every partner of a collab, the main one first. */
+export const partnersOf = (c: Pick<Collab, 'partner_name' | 'partner_logo' | 'partner_link'> & { partners?: CoPartner[] | null }): CoPartner[] =>
+  [{ name: c.partner_name, logo: c.partner_logo, link: c.partner_link }, ...(c.partners ?? [])].filter((p) => p.name);
+/** «A», «A & B», «A, B & C». */
+export const partnerNames = (c: Parameters<typeof partnersOf>[0]) => { const n = partnersOf(c).map((p) => p.name); return n.length <= 1 ? n[0] ?? '' : `${n.slice(0, -1).join(', ')} & ${n[n.length - 1]}`; };
+
 export type PartnerInstapay = { address?: string; name?: string; phone?: string; link?: string };
 
 export type Collab = {
@@ -22,6 +30,8 @@ export type Collab = {
   capacity: number | null; accent: string; photos: string[]; meals: CollabMeal[]; ask_email: boolean; notify_emails: string[]; questions: CollabQuestion[]; price_mode: PriceMode; price_cents: number | null;
   cancelled_at: string | null; cancel_message: string | null; cover: string | null; cover_video: string | null; inner_cover: string | null; map_url: string | null; whatsapp_group: string | null; signup_mode: 'here' | 'link'; signup_url: string | null;
   pay_methods: string[]; partner_instapay: PartnerInstapay; regular_video: string | null;
+  /** The other partners (the first partner is partner_name / partner_logo / partner_link). */
+  partners: CoPartner[];
   // Same options as a normal event.
   cost_cents: number | null; guest_mode: 'none' | 'free' | 'pwyw' | 'fixed' | 'percent'; guest_price_cents: number | null; guest_discount_pct: number | null;
   dinner_cents: number | null; addon_event_ids: string[]; options: { key: string; en: string; ar: string; hidden?: boolean }[]; menu_kind: 'dinner' | 'breakfast' | 'none' | null;
@@ -30,7 +40,7 @@ export type Collab = {
 };
 
 const COLS = `id, slug, active, partner_name, partner_logo, partner_link, title, description, event_date::text event_date, start_time, end_time, place, price_note,
-  capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cancelled_at, cancel_message, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video,
+  capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cancelled_at, cancel_message, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video, partners,
   cost_cents, guest_mode, guest_price_cents, guest_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes, created_at, updated_at`;
 const clean = (s: unknown, max: number) => String(s ?? '').trim().slice(0, max);
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'collab';
@@ -85,6 +95,8 @@ export type CollabInput = {
   meals?: { titleAr: string; titleEn: string; pointsAr: string; pointsEn: string; img: string | null; photo?: Upload | null; remove?: boolean; pick?: string }[];
   payMethods?: string[]; partnerInstapayAddress?: string; partnerInstapayName?: string; partnerInstapayPhone?: string; partnerInstapayLink?: string;
   regularVideo?: string; removeRegularVideo?: boolean;
+  /** Other partners, in order. A row without a name is dropped; `logo` is a new upload, `keepLogo` the one it had. */
+  morePartners?: { name: string; link?: string; logo?: Upload | null; keepLogo?: string | null }[];
   // Same options as a normal event (absent = left as they are).
   eventFields?: { cost?: string; guestMode?: string; guestPrice?: string; guestPct?: string; dinner?: string; addonEventIds?: string[]; optionsJson?: string; menuKind?: string; includesAr?: string; includesEn?: string };
 };
@@ -172,6 +184,17 @@ export async function saveCollab(v: CollabInput, actor: string): Promise<string>
   const grp = waGroupLink(v.waGroup);
   if (String(v.waGroup ?? '').trim() && !grp) throw new BookingError('INVALID_INPUT', 'The WhatsApp group link must look like https://chat.whatsapp.com/…');
   await q(`UPDATE collabs SET whatsapp_group=$2 WHERE id=$1`, [id, grp]);
+  if (v.morePartners) {
+    const more: CoPartner[] = [];
+    for (const r of v.morePartners.slice(0, 8)) {
+      const name = clean(r.name, 80);
+      if (!name) continue;
+      const link = /^https?:\/\/\S+$/i.test(r.link || '') ? clean(r.link, 300) : r.link ? `https://instagram.com/${clean(r.link, 60).replace(/^@/, '')}` : null;
+      const logo = r.logo ? await savePhoto(r.logo) : (r.keepLogo && (old?.partners ?? []).some((x) => x.logo === r.keepLogo) ? r.keepLogo : null);
+      more.push({ name, logo, link });
+    }
+    await q(`UPDATE collabs SET partners=$2 WHERE id=$1`, [id, JSON.stringify(more)]);
+  }
   if (v.eventFields) await saveCollabEventFields(id!, v.eventFields);
   // Where it happens when not at the villa: a Google Maps link (short links are saved as the full link with the pin).
   let map = clean(v.mapUrl, 600);
@@ -352,10 +375,10 @@ export async function emailCollabRsvp(r: any, c: Collab, updated: boolean, base 
   ];
   const total = `${going} people signed up${c.capacity ? ` of ${c.capacity}` : ''}`;
   const subject = `${updated ? 'Ticket changed' : 'New ticket'}: ${r.full_name} (${r.people}) · ${title}`;
-  const text = [`${updated ? 'A ticket was changed' : 'New ticket'} for ${title} — Villa Layla & ${c.partner_name}${c.event_date ? ` (${c.event_date})` : ''}`, '',
+  const text = [`${updated ? 'A ticket was changed' : 'New ticket'} for ${title} — Villa Layla & ${partnerNames(c)}${c.event_date ? ` (${c.event_date})` : ''}`, '',
     ...rows.map(([k, v]) => `${k}: ${v}`), '', total, base ? `Page: ${base}/c/${c.slug}` : ''].join('\n');
   const html = `<div style="font-family:Arial,sans-serif;max-width:520px;color:#2F2925">
-<p style="margin:0 0 4px;color:#9a7a55;font-size:12px;letter-spacing:.08em;text-transform:uppercase">Villa Layla &amp; ${esc(c.partner_name)}</p>
+<p style="margin:0 0 4px;color:#9a7a55;font-size:12px;letter-spacing:.08em;text-transform:uppercase">Villa Layla &amp; ${esc(partnerNames(c))}</p>
 <h2 style="margin:0 0 14px;font-size:20px">${updated ? 'Ticket changed' : 'New ticket'} · ${esc(title)}</h2>
 <table style="border-collapse:collapse;width:100%;font-size:15px">${rows.map(([k, v]) => `<tr><td style="padding:8px 10px;border:1px solid #eadfce;color:#7a6a5c;width:150px">${esc(k)}</td><td style="padding:8px 10px;border:1px solid #eadfce;font-weight:bold">${esc(v)}</td></tr>`).join('')}</table>
 <p style="margin:14px 0 0;font-size:14px">${esc(total)}${c.event_date ? ` · ${esc(c.event_date)}` : ''}</p>
@@ -374,10 +397,10 @@ export async function cloneCollab(id: string, date: string | null, actor: string
   let slug = base;
   if ((await q('SELECT 1 FROM collabs WHERE slug=$1', [slug])).length) slug = `${base}-${Date.now().toString(36).slice(-4)}`;
   const nid = (await q<any>(`INSERT INTO collabs(slug, active, partner_name, partner_logo, partner_link, title, description, event_date, start_time, end_time, place, price_note,
-      capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video,
+      capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video, partners,
       cost_cents, guest_mode, guest_price_cents, guest_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes)
     SELECT $2, false, partner_name, partner_logo, partner_link, title, description, $3::date, start_time, end_time, place, price_note,
-      capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video,
+      capacity, accent, photos, meals, ask_email, notify_emails, questions, price_mode, price_cents, cover, cover_video, inner_cover, map_url, whatsapp_group, signup_mode, signup_url, pay_methods, partner_instapay, regular_video, partners,
       cost_cents, guest_mode, guest_price_cents, guest_discount_pct, dinner_cents, addon_event_ids, options, menu_kind, includes FROM collabs WHERE id=$1 RETURNING id`, [id, slug, d]))[0].id;
   await audit(actor, 'collab.clone', 'collab', nid, { from: id, date: d });
   return nid;
@@ -446,20 +469,20 @@ export async function sendInvites(collabId: string, emails: string[], v: { subje
   const page = `${base}/c/${c.slug}`;
   const photo = c.cover || c.inner_cover || c.photos[0] || null;
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
-  const subject = (v.subject || '').trim() || (ar ? `دعوة خاصة: ${title} · فيلا ليلى & ${c.partner_name}` : `You're invited: ${title} · Villa Layla & ${c.partner_name}`);
+  const subject = (v.subject || '').trim() || (ar ? `دعوة خاصة: ${title} · فيلا ليلى & ${partnerNames(c)}` : `You're invited: ${title} · Villa Layla & ${partnerNames(c)}`);
   let sent = 0, failed = 0, skipped = 0;
   for (const email of list) {
     if (out.has(email)) { skipped++; continue; }
     const name = (names.get(email) || '').split(' ')[0];
     const msg = (v.message || '').trim().slice(0, 3000).replace(/\{name\}/g, name || (ar ? 'صديقنا' : 'friend'));
     const unsub = `${base}/api/collab/optout?e=${encodeURIComponent(email)}&t=${optoutToken(email)}`;
-    const text = [msg, '', `${title} — Villa Layla & ${c.partner_name}`, facts, '', `${ar ? 'احجز تذكرتك' : 'Get your ticket'}: ${page}`, '', `${ar ? 'مش عايز دعوات تانية؟' : 'No more invitations?'} ${unsub}`].join('\n');
+    const text = [msg, '', `${title} — Villa Layla & ${partnerNames(c)}`, facts, '', `${ar ? 'احجز تذكرتك' : 'Get your ticket'}: ${page}`, '', `${ar ? 'مش عايز دعوات تانية؟' : 'No more invitations?'} ${unsub}`].join('\n');
     const html = `<div dir="${ar ? 'rtl' : 'ltr'}" style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#2F2925;line-height:1.6">
 ${msg ? `<p style="white-space:pre-line;font-size:15px">${esc(msg)}</p>` : ''}
 <div style="border:1px solid #eadfce;border-radius:16px;overflow:hidden;margin:18px 0">
 ${photo ? `<img src="${esc(photo)}" alt="" style="display:block;width:100%;max-height:300px;object-fit:cover">` : ''}
 <div style="padding:16px 18px">
-<p style="margin:0 0 4px;color:#9a7a55;font-size:12px;letter-spacing:.08em;text-transform:uppercase">Villa Layla &amp; ${esc(c.partner_name)}</p>
+<p style="margin:0 0 4px;color:#9a7a55;font-size:12px;letter-spacing:.08em;text-transform:uppercase">Villa Layla &amp; ${esc(partnerNames(c))}</p>
 <h2 style="margin:0 0 6px;font-size:21px">${esc(title)}</h2>
 ${facts ? `<p style="margin:0 0 14px;font-size:14px;color:#6b5d52">${esc(facts)}</p>` : ''}
 <a href="${esc(page)}" style="display:inline-block;background:#4A3222;color:#fff;text-decoration:none;padding:12px 22px;border-radius:12px;font-weight:bold">${ar ? 'احجز تذكرتك' : 'Get your ticket'}</a>

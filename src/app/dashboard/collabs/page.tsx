@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
-import { PageHeader, Flash, Btn, BtnGhost, Empty, Pill } from '@/components/dash';
+import { PageHeader, Flash, Btn, BtnGhost, Empty, Pill, SubTabs } from '@/components/dash';
+import { eventTabs } from '../events/tabs';
 import { Icon } from '@/components/icons';
 import { CopyButton } from '@/components/copy-button';
 import { listCollabs } from '@/services/collabs';
@@ -19,9 +20,10 @@ export default async function CollabsPage({ searchParams }: { searchParams: Prom
   const today = new Date().toISOString().slice(0, 10);
   return (
     <>
-      <PageHeader title="Collab events" sub="Events you make with a partner. Each one has its own page (our logo & theirs, photos, meals, and a sign-up form) made to share on Instagram stories.">
-        {canEdit && <Link href="/dashboard/collabs/new" className={Btn}><Icon name="plus" size={16} /> New collab event</Link>}
+      <PageHeader title="Events" sub="Collab events: made with one or more partners. Each has its own page (our logo & theirs, photos, meals, ticket form), shows on the website’s events list with a «Collaboration» badge, and its tickets are in Bookings with the rest.">
+        {canEdit && <Link href="/dashboard/events/new" className={Btn}><Icon name="plus" size={16} /> New event</Link>}
       </PageHeader>
+      <SubTabs tabs={eventTabs(canEdit)} current="/dashboard/collabs" />
       <Flash sp={sp} />
       {rows.length === 0 ? <Empty>No collab events yet. Make the first one with «New collab event».</Empty> : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

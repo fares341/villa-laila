@@ -1,4 +1,5 @@
 import { requireUser } from '@/lib/auth';
+import { eventTabs } from '../tabs';
 import { PageHeader, Card, Flash, Btn, BtnGhost, BtnDanger, Input, InputLg, Lbl, SubTabs } from '@/components/dash';
 import { ImageInput } from '@/components/image-input';
 import { Icon } from '@/components/icons';
@@ -47,12 +48,7 @@ export default async function WeeklyMenuPage({ searchParams }: { searchParams: P
 
   const editingMeal = editMealId ? await getLibraryMeal(editMealId) : null;
 
-  const tabs = [
-    { href: '/dashboard/events', label: 'Bookings', icon: 'ticket' },
-    { href: '/dashboard/events?tab=events', label: 'Events list', icon: 'calendar-days' },
-    { href: '/dashboard/events/menu', label: 'Weekly menu', icon: 'utensils' },
-    { href: '/dashboard/events?tab=settings', label: 'Payment accounts & bots', icon: 'settings' },
-  ];
+  const tabs = eventTabs(true);
 
   const slots = meal === 'breakfast' ? BREAKFAST_SLOTS : WEEKDAYS;
   const empty = slots.filter((w) => !menu[w.d]);

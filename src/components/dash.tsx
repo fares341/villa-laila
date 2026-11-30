@@ -31,8 +31,7 @@ const NAV: [string, NavItem[]][] = [
   ['Sales', [
     { href: '/pos', label: 'Point of Sale', perm: 'pos.use', icon: 'shopping-cart', external: true },
     { href: '/dashboard/catalog', label: 'Products & tours', perm: 'inventory.manage', icon: 'package', count: 'lowstock', match: ['/dashboard/tours'] },
-    { href: '/dashboard/events', label: 'Events', perm: 'events.bookings', icon: 'ticket' },
-    { href: '/dashboard/collabs', label: 'Collab events', perm: 'events.bookings', icon: 'users' },
+    { href: '/dashboard/events', label: 'Events', perm: 'events.bookings', icon: 'ticket', match: ['/dashboard/collabs'] },
     { href: '/dashboard/site-tours/bookings', label: 'Tours (website)', perm: 'events.bookings', icon: 'map', match: ['/dashboard/site-tours'] },
   ]],
   ['Money', [

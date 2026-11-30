@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import React from 'react';
-import { getCollabBySlug, peopleGoing, type Loc } from '@/services/collabs';
+import { getCollabBySlug, peopleGoing, partnersOf, partnerNames, type Loc } from '@/services/collabs';
 import { ClaudeHeader, ClaudeFooter, ClaudeFabs } from '@/components/claude-shell';
 import { EventAbout } from '@/app/[lang]/events/[slug]/event-about';
 import { HeroMedia } from '@/app/[lang]/events/[slug]/hero-media';
@@ -38,7 +38,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const c = await getCollabBySlug(slug);
   if (!c) return {};
-  const title = `${c.title.en || c.title.ar} · Villa Layla & ${c.partner_name}`;
+  const title = `${c.title.en || c.title.ar} · Villa Layla & ${partnerNames(c)}`;
   return { title, description: (c.description.en || c.description.ar || '').replace(/[*_#-]/g, '').slice(0, 160), openGraph: { title, description: (c.description.en || c.description.ar || '').replace(/[*_#-]/g, '').slice(0, 160), type: 'website', images: ogImages(c.cover || c.inner_cover || c.photos[0] || c.partner_logo, title) }, twitter: { card: 'summary_large_image' } };
 }
 
@@ -103,11 +103,11 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
     const d = c.event_date!.replace(/-/g, '');
     const st = (c.start_time || '19:00').replace(':', '') + '00', en = (c.end_time || '23:00').replace(':', '') + '00';
     const u = new URL('https://calendar.google.com/calendar/render');
-    u.searchParams.set('action', 'TEMPLATE'); u.searchParams.set('text', `${title} · Villa Layla & ${c.partner_name}`);
+    u.searchParams.set('action', 'TEMPLATE'); u.searchParams.set('text', `${title} · Villa Layla & ${partnerNames(c)}`);
     u.searchParams.set('dates', `${d}T${st}/${d}T${en}`); u.searchParams.set('ctz', 'Africa/Cairo'); u.searchParams.set('location', t(c.place, false) || 'Villa Layla, Cairo');
     return u.toString();
   })() : null;
-  const wa = `https://wa.me/201040551515?text=${encodeURIComponent(`${L('About', 'بخصوص')}: ${title} — Villa Layla & ${c.partner_name}`)}`;
+  const wa = `https://wa.me/201040551515?text=${encodeURIComponent(`${L('About', 'بخصوص')}: ${title} — Villa Layla & ${partnerNames(c)}`)}`;
 
   return (
     <div className={`vl-page min-h-screen flex flex-col ${ar ? 'ar-font' : ''}`} lang={lang} dir={ar ? 'rtl' : 'ltr'}>
@@ -118,23 +118,28 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
           <div className="wrap evd-hero-in">
             <a href={`/${lang}/events`} className="evd-back">{ar ? '→ كل الفعاليات' : '← All events'}</a>
             {/* Each logo with its name under it; both open that side's Instagram */}
-            <div className="cbx-logos">
+            <div className={`cbx-logos ${partnersOf(c).length > 1 ? "many" : ""}`}>
               <a className="cbx-brand" href="https://instagram.com/villalaylacairo" target="_blank" rel="noopener noreferrer" aria-label="Villa Layla — Instagram">
                 <span className="cbx-logo"><img src="/assets/logo-240.webp" alt="" /><i className="cbx-ig" aria-hidden /></span>
                 <span className="cbx-name">Villa Layla</span>
               </a>
               <span className="cbx-amp" aria-hidden>&amp;</span>
-              {(() => {
+              {partnersOf(c).map((p, i) => {
                 const inner = (
                   <>
-                    <span className="cbx-logo">{c.partner_logo ? <img src={c.partner_logo} alt="" /> : <b>{c.partner_name.slice(0, 2)}</b>}{c.partner_link && <i className="cbx-ig" aria-hidden />}</span>
-                    <span className="cbx-name">{c.partner_name}</span>
+                    <span className="cbx-logo">{p.logo ? <img src={p.logo} alt="" /> : <b>{p.name.slice(0, 2)}</b>}{p.link && <i className="cbx-ig" aria-hidden />}</span>
+                    <span className="cbx-name">{p.name}</span>
                   </>
                 );
-                return c.partner_link
-                  ? <a className="cbx-brand" href={c.partner_link} target="_blank" rel="noopener noreferrer" aria-label={`${c.partner_name} — Instagram`}>{inner}</a>
-                  : <div className="cbx-brand">{inner}</div>;
-              })()}
+                return (
+                  <React.Fragment key={i}>
+                    {i > 0 && <span className="cbx-amp" aria-hidden>&amp;</span>}
+                    {p.link
+                      ? <a className="cbx-brand" href={p.link} target="_blank" rel="noopener noreferrer" aria-label={`${p.name} — Instagram`}>{inner}</a>
+                      : <div className="cbx-brand">{inner}</div>}
+                  </React.Fragment>
+                );
+              })}
             </div>
             <h1>{title}</h1>
             {!over && (left === 0 || (left != null && left <= 15) || going >= 10) && (
@@ -163,8 +168,12 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
                 </a>
               </dd></div>
               <div className="cbx-partner"><dt>{L('In collaboration with', 'بالتعاون مع')}</dt><dd>
-                {c.partner_logo && <img src={c.partner_logo} alt="" />}
-                {c.partner_link ? <a href={c.partner_link} target="_blank" rel="noopener noreferrer">{c.partner_name}</a> : c.partner_name}
+                {partnersOf(c).map((p, i) => (
+                  <span key={i} className="cbx-partner-i">
+                    {p.logo && <img src={p.logo} alt="" />}
+                    {p.link ? <a href={p.link} target="_blank" rel="noopener noreferrer">{p.name}</a> : p.name}
+                  </span>
+                ))}
               </dd></div>
             </dl>
 

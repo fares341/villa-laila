@@ -1369,6 +1369,8 @@
 .ev-when { position: absolute; top: 12px; inset-inline-start: 12px; background: #fff; color: var(--color-primary-dark); font-size: 12px; font-weight: 800; padding: 6px 12px; border-radius: 999px; box-shadow: var(--shadow-sm); }
 .ev-when.soon { background: var(--color-primary-dark); color: #fff; }
 .ev-when.sold { background: #9C2F22; color: #fff; }
+.ev-collab { position: absolute; top: 12px; inset-inline-end: 12px; background: var(--color-gold-light, #F3E3C3); color: var(--color-primary-dark); font-size: 12px; font-weight: 800; letter-spacing: .02em; padding: 6px 12px; border-radius: 999px; box-shadow: var(--shadow-sm); }
+.ev-collab::before { content: "\2726"; margin-inline-end: 5px; color: var(--color-gold-hover, #A9783C); }
 .ev-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
 .ev-body h3 { font-size: 20px; color: var(--color-primary-dark); }
 .ev-body h3 a { color: inherit; }

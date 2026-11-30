@@ -72,6 +72,7 @@ export function EventsSection({ lang, events, heading = 'h2', limit, head, id = 
             <article key={href} className={`ev-card ${e.hl ? 'ev-hl' : ''}`}>
               <a href={href} className="ev-media" aria-label={e.title}>
                 {e.image && <img src={e.image} alt="" loading="lazy" />}
+                {e.partner && <span className="ev-collab">{isAr ? 'تعاون' : 'Collaboration'}</span>}
                 {e.soldOut
                   ? <span className="ev-when sold">{isAr ? 'نفدت التذاكر' : 'Sold out'}</span>
                   : <span className={`ev-when ${e.soon || e.hl ? 'soon' : ''}`}>{e.badge ?? e.next}{e.left != null && e.left <= 10 ? (isAr ? ` · باقي ${e.left}` : ` · ${e.left} left`) : ''}</span>}

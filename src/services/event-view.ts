@@ -4,7 +4,7 @@ import { addDays, todayLocal } from '@/lib/dates';
 import { scheduleLabel, timeLabel, dateLabel } from '@/lib/event-dates';
 import type { EventCard } from '@/components/events-section';
 import { tr, guestModeOf, guestUnitCents, type PublicEvent, type EventRow } from './events';
-import { listCollabs } from './collabs';
+import { listCollabs, partnerNames } from './collabs';
 
 export function priceLabel(cents: number, currency: string, lang: string) {
   const v = (cents / 100).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', { maximumFractionDigits: 2 });
@@ -66,14 +66,14 @@ export async function collabCards(lang: string): Promise<{ card: EventCard; date
         card: {
           slug: `c-${c.slug}`,
           href: `/c/${c.slug}?lang=${lang}`,
-          partner: c.partner_name,
+          partner: partnerNames(c),
           title: t(c.title),
           summary: plain(t(c.description)).slice(0, 180),
           image: c.cover ?? c.photos[0] ?? c.partner_logo,
           price: c.price_mode === 'fixed' && c.price_cents ? priceLabel(c.price_cents, 'EGP', lang)
             : c.price_mode === 'pwyw' ? (ar ? 'ادفع اللي تحبه' : 'Pay what you want')
             : t(c.price_note) || (ar ? 'مجانًا' : 'Free'),
-          schedule: `Villa Layla & ${c.partner_name}`,
+          schedule: `Villa Layla & ${partnerNames(c)}`,
           time: [c.start_time, c.end_time].filter(Boolean).map((x) => timeLabel(x!, lang)).join(' – '),
           next: d ? whenLabel(d, lang) : ar ? 'قريبًا' : 'Coming soon',
           soon: !!d && (d === today || d === addDays(today, 1)),

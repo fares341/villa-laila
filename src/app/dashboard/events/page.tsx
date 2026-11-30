@@ -4,6 +4,7 @@ import { requireUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
 import { q } from '@/lib/db';
 import { todayLocal, addDays } from '@/lib/dates';
+import { eventTabs } from './tabs';
 import { PageHeader, Card, Flash, fmt, dt, Btn, BtnGhost, BtnDanger, Input, InputLg, Lbl, Empty, SubTabs, Pill } from '@/components/dash';
 import { listInstapaySubmissions } from '@/services/online-payments';
 import { getWallets, walletOn, walletLabel } from '@/services/wallets';
@@ -42,12 +43,7 @@ export default async function EventsDashboard({ searchParams }: { searchParams: 
   const isOwner = can(user.role, 'settings.manage');
   const [receipts, wallets, bot] = await Promise.all([listInstapaySubmissions(), getWallets(true), getAdminBotConfig()]);
 
-  const tabs = [
-    { href: '/dashboard/events', label: 'Bookings', icon: 'ticket' },
-    { href: '/dashboard/events?tab=events', label: 'Events list', icon: 'calendar-days' },
-    ...(canEdit ? [{ href: '/dashboard/events/menu', label: 'Weekly menu', icon: 'utensils' }] : []),
-    ...(canEdit ? [{ href: '/dashboard/events?tab=settings', label: 'Payment accounts & bots', icon: 'settings' }] : []),
-  ];
+  const tabs = eventTabs(canEdit);
   const current = tab === 'bookings' ? '/dashboard/events' : `/dashboard/events?tab=${tab}`;
   const anyWallet = walletOn(wallets, 'instapay') || walletOn(wallets, 'vodafone_cash');
 
@@ -58,7 +54,7 @@ export default async function EventsDashboard({ searchParams }: { searchParams: 
           <input name="code" placeholder="Ticket code EV-…" className={Input + ' w-44'} aria-label="Ticket code" />
           <button className={BtnGhost + ' whitespace-nowrap'}>Find ticket</button>
         </form>
-        {canEdit && <Link href="/dashboard/events/edit/new" className={Btn}><Icon name="plus" size={16} /> New event</Link>}
+        {canEdit && <Link href="/dashboard/events/new" className={Btn}><Icon name="plus" size={16} /> New event</Link>}
       </PageHeader>
       <SubTabs tabs={tabs} current={current} />
       <Flash sp={sp} />

@@ -115,3 +115,19 @@ a.cbx-brand:hover { transform: translateY(-2px); }
 
 /* The ticket box stays in its place on the page (it does not follow the scroll) */
 .cbx-grid .evd-book { position: static; }
+
+/* More than one partner: smaller logos, and the row wraps on narrow phones */
+.cbx-logos { flex-wrap: wrap; }
+.cbx-logos.many { gap: clamp(8px, 2.4vw, 18px); }
+.cbx-logos.many .cbx-brand { width: clamp(70px, 20vw, 118px); }
+.cbx-logos.many .cbx-logo { width: clamp(56px, 15vw, 84px); border-radius: 18px; }
+.cbx-logos.many .cbx-amp { height: clamp(56px, 15vw, 84px); font-size: clamp(24px, 6vw, 36px); }
+.cbx-partner dd { flex-wrap: wrap; gap: 8px 16px; }
+.cbx-partner-i { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 640px) {
+  .cbx-logos.many { gap: 10px; justify-content: center; }
+  .cbx-logos.many .cbx-amp { display: none; }
+  .cbx-logos.many .cbx-brand { width: 74px; }
+  .cbx-logos.many .cbx-logo { width: 58px; border-radius: 16px; }
+  .cbx-logos.many .cbx-name { font-size: 12px; }
+}

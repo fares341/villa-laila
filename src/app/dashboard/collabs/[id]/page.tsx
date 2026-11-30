@@ -2,12 +2,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
-import { PageHeader, Card, Flash, Btn, BtnGhost, BtnDanger, Input, Lbl, Empty, Pill, dt, InputLg } from '@/components/dash';
+import { eventTabs } from '../../events/tabs';
+import { PageHeader, SubTabs, Card, Flash, Btn, BtnGhost, BtnDanger, Input, Lbl, Empty, Pill, dt, InputLg } from '@/components/dash';
 import { Icon } from '@/components/icons';
 import { CopyButton } from '@/components/copy-button';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { RichTextarea } from '@/components/rich-textarea';
-import { getCollab, listRsvps, answerText, ticketMoney, type Collab, type CollabQuestion } from '@/services/collabs';
+import { getCollab, listRsvps, answerText, ticketMoney, partnerNames, type Collab, type CollabQuestion } from '@/services/collabs';
 import { siteBase } from '@/lib/base-url';
 import { weeklyMenu, WEEKDAYS, BREAKFAST_SLOTS } from '@/services/weekly-menu';
 import { MealSlot, type MenuChoice } from './meal-slot';
@@ -53,11 +54,12 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
 
   return (
     <>
-      <PageHeader title={isNew ? 'New collab event' : `${c.title?.en || c.title?.ar} & ${c.partner_name}`} sub="Our logo & the partner’s logo, the description, photos, the meals, then the sign-up form. Share the link on Instagram stories.">
+      <PageHeader title={isNew ? 'New collab event' : `${c.title?.en || c.title?.ar} & ${partnerNames(c as Collab)}`} sub="Our logo & the partner’s logo, the description, photos, the meals, then the sign-up form. Share the link on Instagram stories.">
         <Link href="/dashboard/collabs" className={BtnGhost}><Icon name="chevron-left" size={16} /> Collab events</Link>
         {!isNew && <a href={`/c/${c.slug}`} target="_blank" rel="noopener" className={BtnGhost}><Icon name="external-link" size={16} /> Open the page</a>}
         {!isNew && canEdit && <Link href={`/dashboard/collabs/${c.id}/invite`} className={Btn}><Icon name="message-square" size={16} /> Invite people</Link>}
       </PageHeader>
+      <SubTabs tabs={eventTabs(canEdit)} current="/dashboard/collabs" />
       <Flash sp={sp} />
       {!isNew && (
         <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-cocoa-200 bg-white px-4 py-3 text-sm">
@@ -83,6 +85,30 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
                   <div className="flex-1"><Lbl htmlFor="c-lg">{c.partner_logo ? 'Change their logo' : 'Their logo'} (square PNG/JPG looks best)</Lbl><ImageInput id="c-lg" name="logo" max={800} className={Input} /></div>
                 </div>
               </div>
+              <input type="hidden" name="mp_present" value="1" />
+              <details className="mt-4 rounded-xl border border-cocoa-200 p-3" open={(c.partners ?? []).length > 0}>
+                <summary className="cursor-pointer text-sm font-semibold text-cocoa-800">More partners {(c.partners ?? []).length ? `(${(c.partners ?? []).length})` : '(optional)'}</summary>
+                <p className="mt-1 text-xs text-slate-500">For an event made with more than one partner. Their logos and names show next to ours on the page and on the events list. Tickets paid to a partner go to the first one above.</p>
+                <div className="mt-3 grid gap-3">
+                  {Array.from({ length: Math.min(8, (c.partners ?? []).length + 2) }, (_, i) => {
+                    const p = (c.partners ?? [])[i];
+                    return (
+                      <div key={i} className="grid items-end gap-2 rounded-lg bg-cocoa-50/50 p-2.5 sm:grid-cols-[auto_1fr_1fr_1fr_auto]">
+                        {p?.logo
+                          // eslint-disable-next-line @next/next/no-img-element
+                          ? <img src={p.logo} alt="" className="h-12 w-12 rounded-full border border-cocoa-200 object-cover" />
+                          : <span className="grid h-12 w-12 place-items-center rounded-full bg-white text-[11px] text-slate-500">{i + 2}</span>}
+                        <input type="hidden" name={`mp${i}_keep`} value={p?.logo ?? ''} />
+                        <div><Lbl htmlFor={`mp${i}n`}>Partner {i + 2} name</Lbl><input id={`mp${i}n`} name={`mp${i}_name`} defaultValue={p?.name ?? ''} className={Input} /></div>
+                        <div><Lbl htmlFor={`mp${i}l`}>Instagram (optional)</Lbl><input id={`mp${i}l`} name={`mp${i}_link`} defaultValue={p?.link ?? ''} dir="ltr" className={Input} placeholder="@partner" /></div>
+                        <div><Lbl htmlFor={`mp${i}g`}>{p?.logo ? 'Change logo' : 'Logo'}</Lbl><ImageInput id={`mp${i}g`} name={`mp${i}_logo`} max={800} className={Input} /></div>
+                        {p ? <label className="flex items-center gap-1 pb-2 text-xs text-red-700"><input type="checkbox" name={`mp${i}_remove`} /> Remove</label> : <span />}
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-xs text-slate-500">Need more rows? Save, and two new empty rows appear.</p>
+              </details>
             </Card>
             <Card title="The event">
               <div className="grid gap-3 sm:grid-cols-2">
