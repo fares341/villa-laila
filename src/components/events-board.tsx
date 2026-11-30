@@ -45,6 +45,13 @@ export function EventsBoard({ lang, board, heading = 'h2', id = 'events', commun
   const list = byDay.get(sel) ?? [];
   const next = board.items.find((i) => i.date > sel);
   const pick = (d: string) => { setSel(d); if (ym(d) !== month) setMonth(ym(d)); };
+  const changeMonth = (k: number) => {
+    const nextM = addMonth(month, k);
+    setMonth(nextM);
+    const inMonth = board.items.find((i) => ym(i.date) === nextM && i.date >= board.today);
+    if (inMonth) setSel(inMonth.date);
+    else setSel(nextM === ym(board.today) ? board.today : `${nextM}-01`);
+  };
 
   return (
     <section className="sec eb" id={id} aria-labelledby={`${id}-daily`}>
@@ -71,9 +78,9 @@ export function EventsBoard({ lang, board, heading = 'h2', id = 'events', commun
         <div className="eb-cal">
           <div className="eb-month">
             <div className="eb-mhead">
-              <button type="button" onClick={() => setMonth(addMonth(month, -1))} disabled={month <= minM} aria-label={L('Previous month', 'الشهر اللي فات')}>‹</button>
+              <button type="button" onClick={() => changeMonth(-1)} disabled={month <= minM} aria-label={L('Previous month', 'الشهر اللي فات')}>‹</button>
               <b aria-live="polite">{new Intl.DateTimeFormat(loc, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 15)))}</b>
-              <button type="button" onClick={() => setMonth(addMonth(month, 1))} disabled={month >= maxM} aria-label={L('Next month', 'الشهر الجاي')}>›</button>
+              <button type="button" onClick={() => changeMonth(1)} disabled={month >= maxM} aria-label={L('Next month', 'الشهر الجاي')}>›</button>
             </div>
             <div className="eb-grid" role="grid">
               {heads.map((h) => <span key={h} className="eb-dow">{h}</span>)}
