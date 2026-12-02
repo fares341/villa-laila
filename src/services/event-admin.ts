@@ -18,6 +18,7 @@ export async function bookingDetail(id: string) {
   const b = (await q<any>(`
     SELECT b.*, e.title, e.slug, e.start_time, e.end_time, e.options, e.capacity, e.price_cents ev_price, e.guest_price_cents ev_guest_price, e.guest_mode ev_guest_mode, e.community_name ev_community_name, e.community_mode ev_community_mode,
       (SELECT ax.title FROM events ax WHERE ax.id=b.addon_event_id) addon_title,
+      (SELECT o FROM events ax, jsonb_array_elements(ax.options) o WHERE ax.id=b.addon_event_id AND o->>'key'=b.addon_option LIMIT 1) addon_opt,
       (SELECT op.id FROM online_payments op WHERE op.event_booking_id=b.id AND op.provider IN ('instapay','vodafone_cash') AND op.status='submitted' ORDER BY op.created_at DESC LIMIT 1) proof_id
     FROM event_bookings b JOIN events e ON e.id=b.event_id WHERE b.id=$1`, [id]))[0];
   if (!b) throw new BookingError('NOT_FOUND');
@@ -50,7 +51,7 @@ export function bookingText(b: any, head = 'حجز فعالية'): string {
     `التاريخ: ${b.event_date} · ${b.start_time}–${b.end_time}`,
     `العدد: ${b.quantity}${opt ? ` · ${opt.ar || opt.en}` : ''}${b.is_hotel_guest ? ` · نزيل بالفيلا${b.stay_reference ? ` (${b.stay_reference})` : ' (اتأكد بالاسم والرقم)'}` : b.is_community_guest ? ` · مع ${b.ev_community_name || 'الكوميونيتي'}` : ''}`,
     b.dinner ? `🍽 عشاء بيتي بجانب المسبح: ${b.quantity} وجبة (${money(Number(b.dinner_cents) * Number(b.quantity), b.currency)}) · بلّغ المطبخ${b.menu_line ? `\nمنيو اليوم: ${b.menu_line}` : ''}` : '',
-    b.addon_title ? `➕ ومعاه نفس اليوم: ${tr(b.addon_title, 'ar')} (${b.quantity} × ${money(Number(b.addon_cents ?? 0), b.currency)})` : '',
+    b.addon_title ? `➕ ومعاه نفس اليوم: ${tr(b.addon_title, 'ar')}${b.addon_opt ? ` · ${b.addon_opt.ar || b.addon_opt.en}` : ''} (${b.quantity} × ${money(Number(b.addon_cents ?? 0), b.currency)})` : '',
     `الاسم: ${b.full_name}`,
     `الموبايل: ${b.phone || '—'}`,
     `الإيميل: ${b.email}`,
@@ -92,7 +93,7 @@ export async function bookingWhatsAppLink(bookingId: string): Promise<string> {
     `• الموعد: ${when}`,
     `• عدد التذاكر: ${b.quantity}`,
     `• العشاء: ${b.dinner ? `نعم · ${b.quantity} × ${cur(Number(b.dinner_cents))} = ${cur(dinnerTotal)}` : 'لا'}`,
-    b.addon_title ? `• ومعاه نفس اليوم: ${tr(b.addon_title, 'ar')}` : '',
+    b.addon_title ? `• ومعاه نفس اليوم: ${tr(b.addon_title, 'ar')}${b.addon_opt ? ` · ${b.addon_opt.ar || b.addon_opt.en}` : ''}` : '',
     pwywG ? `• سعر التذاكر: ${community ? `مع ${b.ev_community_name || 'الكوميونيتي'}` : 'نزيل بالفيلا'} · ادفع اللي تحبه${offer != null ? ` · هدفع ${cur(offer)}` : ''}` : guest ? '• نزيل بالفيلا (سعر النزلاء)' : community ? `• مع ${b.ev_community_name || 'الكوميونيتي'} (سعر الشركاء)` : '',
     pwywG ? (offer != null ? `• الإجمالي: ${cur(offer + dinnerTotal)}` : '') : `• الإجمالي: ${cur(Number(b.total_cents))}${dep ? ` (عربون ${cur(dep)} والباقي في الفيلا)` : ''}`,
     `• طريقة الدفع: ${pay}`,
@@ -110,7 +111,7 @@ export async function bookingWhatsAppLink(bookingId: string): Promise<string> {
     `• When: ${when}`,
     `• Tickets: ${b.quantity}`,
     `• Dinner: ${b.dinner ? `Yes · ${b.quantity} × ${cur(Number(b.dinner_cents))} = ${cur(dinnerTotal)}` : 'No'}`,
-    b.addon_title ? `• Plus the same day: ${tr(b.addon_title, 'en')}` : '',
+    b.addon_title ? `• Plus the same day: ${tr(b.addon_title, 'en')}${b.addon_opt ? ` · ${b.addon_opt.en || b.addon_opt.ar}` : ''}` : '',
     pwywG ? `• Ticket price: ${community ? `With ${b.ev_community_name || 'community'}` : 'hostel guest'} · pay what you want${offer != null ? ` · I'll pay ${cur(offer)}` : ''}` : guest ? '• Hostel guest (guest price)' : community ? `• With ${b.ev_community_name || 'community'} (partner price)` : '',
     pwywG ? (offer != null ? `• Total: ${cur(offer + dinnerTotal)}` : '') : `• Total: ${cur(Number(b.total_cents))}${dep ? ` (deposit ${cur(dep)}, the rest at the villa)` : ''}`,
     `• Payment: ${pay}`,

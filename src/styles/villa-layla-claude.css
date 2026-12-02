@@ -2126,3 +2126,13 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 .eb-dp-gst b { color: var(--color-gold-hover); font-weight: 700; }
 .eb-dp-sep { color: var(--color-border); }
 .evb-opt-tag { font-size: 12px; font-weight: 700; color: var(--color-primary-dark); }
+
+/* Calendar: the chosen day's events as big cards, the same as «Daily Experiences» */
+.eb-dlist { display: grid; gap: 14px; }
+.eb-dlist.n2, .eb-dlist.n3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.eb-dlist.n2 .eb-dimg, .eb-dlist.n3 .eb-dimg { aspect-ratio: 4 / 3; }
+.eb-dlist .eb-dcard { box-shadow: none; }
+.eb-dimg .eb-dtag { position: absolute; top: 12px; inset-inline-start: 12px; z-index: 1; background: #FCE8EF; color: #A12A52; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; }
+.eb-dimg .eb-dtag.sold { inset-inline-start: auto; inset-inline-end: 12px; background: #9C2F22; color: #fff; }
+.eb-dcard.sold { opacity: .75; }
+@media (max-width: 480px) { .eb-dlist.n2, .eb-dlist.n3 { grid-template-columns: minmax(0, 1fr); } .eb-dlist.n2 .eb-dimg, .eb-dlist.n3 .eb-dimg { aspect-ratio: 2 / 1; } }

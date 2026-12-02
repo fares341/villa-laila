@@ -37,7 +37,8 @@ export async function GET(req: Request) {
   let name = 'event-bookings';
 
   const eventRows = async (where: string, params: unknown[]) => (await q<any>(`
-    SELECT b.*, e.title, e.start_time, e.options, ax.title addon_title
+    SELECT b.*, e.title, e.start_time, e.options, ax.title addon_title,
+      (SELECT o FROM jsonb_array_elements(ax.options) o WHERE o->>'key'=b.addon_option LIMIT 1) addon_opt
     FROM event_bookings b JOIN events e ON e.id=b.event_id LEFT JOIN events ax ON ax.id=b.addon_event_id
     WHERE ${where} ORDER BY b.event_date, e.start_time, b.created_at`, params)).map((b) => {
     const st = b.status === 'awaiting_payment' && b.hold_expires_at && new Date(b.hold_expires_at) < new Date() ? 'expired' : b.status;
@@ -45,7 +46,7 @@ export async function GET(req: Request) {
     const others = Array.isArray(b.attendees) ? b.attendees.map((a: any) => `${a.name} ${a.phone ?? ''}`.trim()).join(' | ') : '';
     return {
       Date: day(b.event_date), Time: b.start_time, Event: tr(b.title, 'en'), 'Ticket code': b.ticket_code, Name: b.full_name, Phone: b.phone,
-      Email: b.email ?? '', People: b.quantity, Choice: opt, Dinner: b.dinner ? 'Yes' : '', 'Same-day add-on': b.addon_title ? tr(b.addon_title, 'en') : '',
+      Email: b.email ?? '', People: b.quantity, Choice: opt, Dinner: b.dinner ? 'Yes' : '', 'Same-day add-on': b.addon_title ? `${tr(b.addon_title, 'en')}${b.addon_opt ? ` · ${b.addon_opt.en || b.addon_opt.ar}` : ''}` : '',
       'Villa guest': b.is_hotel_guest ? 'Yes' : '', Total: money(b.total_cents), Currency: b.currency, Payment: METHOD[b.pay_method] ?? b.pay_method,
       Status: STATUS[st] ?? st, 'Checked in': b.checked_in_at ? when(b.checked_in_at) : '', 'Other guests': others,
       Language: b.language, 'Booked at': when(b.created_at), 'Staff note': b.staff_note ?? '',

@@ -176,6 +176,8 @@ export type EventBookingInput = {
   requireAttendees?: boolean;
   /** Another event on the same day, added to this booking. */
   addonEventId?: string | null;
+  /** The choice made on that same-day event (e.g. which breakfast). */
+  addonOptionKey?: string | null;
   /** Optional add-on: home-cooked dinner by the pool, per person (only when the event offers it). */
   dinner?: boolean;
   fullName: string; email: string; phone?: string | null; language: string; payMethod: PayMethod;
@@ -235,6 +237,7 @@ export async function createEventBooking(input: EventBookingInput) {
     // Another event the same day, added to this booking (same people). Its seats are held with this booking.
     let addon: EventRow | null = null;
     let addonEach = 0;
+    let addonOption: string | null = null;
     if (input.addonEventId) {
       if (!(ev.addon_event_ids ?? []).includes(input.addonEventId)) throw new BookingError('INVALID_INPUT', 'addon');
       addon = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE id=$1 AND active`, [input.addonEventId])).rows[0] ?? null;
@@ -243,6 +246,16 @@ export async function createEventBooking(input: EventBookingInput) {
       addonEach = isGuest && am === 'pwyw' ? 0 : isGuest && am !== 'none' ? (guestUnitCents(addon) ?? Number(addon.price_cents)) : Number(addon.price_cents);
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['ev:' + addon.id + ':' + input.date]);
       if (addon.capacity != null && (await seatsTaken(c as unknown as Q, addon.id, input.date)) + qty > addon.capacity) throw new BookingError('NO_AVAILABILITY', 'addon');
+      // Its choice (which breakfast…): one of its shown choices; the first one when none was sent.
+      const aOpts = visibleOptions(addon);
+      if (aOpts.length) {
+        const o = aOpts.find((x) => x.key === input.addonOptionKey) ?? (input.addonOptionKey ? null : aOpts[0]);
+        if (!o) throw new BookingError('INVALID_INPUT', 'addon_option');
+        addonOption = o.key;
+        const { mealDayStatus, dayKey } = await import('./weekly-menu');
+        const slot = breakfastSlotOf(addon, o.key);
+        if (slot != null && (await mealDayStatus(input.date, input.date))[dayKey(input.date, 'breakfast', slot)]) throw new BookingError('INVALID_INPUT', 'meal_off');
+      }
     }
 
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['ev:' + ev.id + ':' + input.date]);
@@ -274,12 +287,12 @@ export async function createEventBooking(input: EventBookingInput) {
     }
     const row = (await c.query(
       `INSERT INTO event_bookings(ticket_code,event_id,event_date,quantity,option_key,is_hotel_guest,is_community_guest,stay_reference,full_name,email,phone,language,
-         unit_price_cents,total_cents,currency,pay_method,status,hold_expires_at,deposit_cents,dinner,dinner_cents,pwyw_offer_cents,attendees,addon_event_id,addon_cents)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, CASE WHEN $18::int IS NULL THEN NULL ELSE now() + make_interval(mins => $18::int) END, $19, $20, $21, $22, $23, $24, $25)
+         unit_price_cents,total_cents,currency,pay_method,status,hold_expires_at,deposit_cents,dinner,dinner_cents,pwyw_offer_cents,attendees,addon_event_id,addon_cents,addon_option)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, CASE WHEN $18::int IS NULL THEN NULL ELSE now() + make_interval(mins => $18::int) END, $19, $20, $21, $22, $23, $24, $25, $26)
        RETURNING *`,
       [code, ev.id, input.date, qty, optionKey, isGuest, isCommunity, stayRef, input.fullName.trim(), input.email.trim(), input.phone?.trim() || null, input.language,
         unit, total, ev.currency, input.payMethod, status, holdMin, deposit, dinnerEach > 0, dinnerEach, offer,
-        attendees.length ? JSON.stringify(attendees) : null, addon?.id ?? null, addon ? addonEach : null])).rows[0];
+        attendees.length ? JSON.stringify(attendees) : null, addon?.id ?? null, addon ? addonEach : null, addonOption])).rows[0];
     await audit('website', 'event_booking.create', 'event_booking', row.id, { code, slug: ev.slug, date: input.date, qty, total, method: input.payMethod, dinner: dinnerEach > 0 }, c as unknown as Q);
     return { booking: row, event: ev };
   });
@@ -345,7 +358,7 @@ export type EventInput = {
   id?: string; kind: 'event' | 'day_use'; titleEn: string; titleAr?: string; summaryEn?: string; summaryAr?: string; descriptionEn?: string; descriptionAr?: string;
   priceCents: number; costCents: number; guestPriceCents: number | null; capacity: number | null;
   recurrence: 'daily' | 'weekly' | 'once'; weekdays: number[]; onceDate: string | null; endsOn: string | null; startTime: string; endTime: string;
-  payMethods: PayMethod[]; active: boolean; includesEn?: string; image?: { bytes: Buffer; mime: string } | null; imageUrl?: string | null;
+  payMethods: PayMethod[]; active: boolean; includesEn?: string; includesAr?: string; image?: { bytes: Buffer; mime: string } | null; imageUrl?: string | null;
 };
 
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'event';
@@ -364,7 +377,10 @@ export async function saveEvent(v: EventInput, actor: string) {
   if (v.recurrence === 'once' && v.onceDate && !/^\d{4}-\d{2}-\d{2}$/.test(v.onceDate)) throw new BookingError('INVALID_INPUT', 'Pick a valid date');
   if (v.endsOn && v.recurrence !== 'once' && v.endsOn < new Date().toISOString().slice(0, 10) && v.active) throw new BookingError('INVALID_INPUT', '«Repeat until» is in the past: the event would have no dates. Change it or switch the event off');
   const loc = (en?: string, ar?: string) => JSON.stringify({ en: (en || '').trim(), ar: (ar || '').trim() || (en || '').trim() });
-  const includes = JSON.stringify((v.includesEn || '').split(/\n|,/).map((x) => x.trim()).filter(Boolean).map((x) => ({ en: x, ar: x })));
+  // «What's included»: one item per line, English and Arabic side by side (a missing language uses the other one).
+  const incLines = (s?: string) => (s || '').split(/\n/).map((x) => x.replace(/^[-•*\s]+/, '').trim()).filter(Boolean).slice(0, 20);
+  const incEn = incLines(v.includesEn), incAr = incLines(v.includesAr);
+  const includes = JSON.stringify(Array.from({ length: Math.max(incEn.length, incAr.length) }, (_, i) => ({ en: incEn[i] || incAr[i], ar: incAr[i] || incEn[i] })));
   const methods = v.payMethods.filter((m) => ['paymob', 'instapay', 'vodafone_cash', 'cash'].includes(m));
   const vals = [v.kind, loc(v.titleEn, v.titleAr), loc(v.summaryEn, v.summaryAr), loc(v.descriptionEn, v.descriptionAr), includes, v.priceCents, v.costCents, v.guestPriceCents,
     v.capacity, v.recurrence, v.weekdays, v.recurrence === 'once' ? v.onceDate : null, v.endsOn || null, v.startTime, v.endTime, methods.length ? methods : ['paymob', 'instapay', 'vodafone_cash'], v.active];

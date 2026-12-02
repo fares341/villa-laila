@@ -75,7 +75,8 @@ export default async function EventsDashboard({ searchParams }: { searchParams: 
 
 async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: any) {
   const bookings = await q<any>(`
-    SELECT b.*, e.title, e.slug, e.start_time, e.options, e.closed_dates, ax.title addon_title
+    SELECT b.*, e.title, e.slug, e.start_time, e.options, e.closed_dates, ax.title addon_title,
+      (SELECT o FROM jsonb_array_elements(ax.options) o WHERE o->>'key'=b.addon_option LIMIT 1) addon_opt
     FROM event_bookings b JOIN events e ON e.id=b.event_id LEFT JOIN events ax ON ax.id=b.addon_event_id
     -- Every person who booked stays on the list, paid or not (an InstaPay hold that ran out shows as «Not paid»).
     -- A search (name / phone / e-mail / ticket code) looks at every date.
@@ -199,7 +200,7 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
                         <p className="font-semibold text-slate-900">{b.full_name}{b.is_hotel_guest && <span className="ms-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">Hotel guest {b.stay_reference}</span>}</p>
                         <p className="text-xs text-slate-600">{tr(b.title, 'en')}{opt ? ` · ${opt}` : ''}{b.dinner ? ' · + dinner' : ''} · <Link className="font-mono underline" href={`/${b.language || 'en'}/tickets/${b.ticket_code}`}>{b.ticket_code}</Link></p>
                         <p className="text-xs text-slate-500">{b.phone || b.email}</p>
-                        {b.addon_title && <p className="text-xs font-semibold text-sky-800">+ {tr(b.addon_title, 'en')} the same day</p>}
+                        {b.addon_title && <p className="text-xs font-semibold text-sky-800">+ {tr(b.addon_title, 'en')}{b.addon_opt ? ` · ${b.addon_opt.en || b.addon_opt.ar}` : ''} the same day</p>}
                         {Array.isArray(b.attendees) && b.attendees.length > 0 && (
                           <details className="text-xs text-slate-600"><summary className="cursor-pointer">+ {b.attendees.length} more: names & phones</summary>
                             <ul className="mt-1 space-y-0.5">{b.attendees.map((a: any, i: number) => <li key={i}>{i + 2}. {a.name} · <a className="underline" href={`tel:${a.phone}`} dir="ltr">{a.phone}</a></li>)}</ul></details>

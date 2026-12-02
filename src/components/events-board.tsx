@@ -128,19 +128,30 @@ export function EventsBoard({ lang, board, heading = 'h2', id = 'events', commun
                 {next && <button type="button" className="eb-link" onClick={() => pick(next.date)}>{L('Next', 'الجاية')}: {next.title} · {fmt(next.date, { weekday: 'short', day: 'numeric', month: 'short' })} →</button>}
               </div>
             ) : (
-              <ul className="eb-items">
+              // The chosen day's events, as big cards like «Daily Experiences»: photo, name, time and price.
+              <div className={`eb-dlist n${Math.min(list.length, 3)}`}>
                 {list.map((it, i) => (
-                  <li key={i}>
-                    <a href={it.href} className="eb-iimg" tabIndex={-1} aria-hidden>{it.image && <img src={it.image} alt="" loading="lazy" />}</a>
-                    <div>
-                      {it.time && <small dir={ar ? "rtl" : "ltr"}>{it.time}</small>}
-                      <a href={it.href} className="eb-ititle">{it.title}</a>
-                      {it.kind === 'collab' && <span className="eb-tag">✦ {L('Collaboration', 'تعاون')}{it.partner ? ` · ${it.partner}` : ''}</span>}
-                      {it.soldOut ? <span className="eb-sold">{L('Sold out', 'نفدت')}</span> : <a href={it.href} className="eb-link">{L('View details', 'التفاصيل')} →</a>}
-                    </div>
-                  </li>
+                  <a key={i} href={it.href} className={`eb-dcard ${it.soldOut ? 'sold' : ''}`}>
+                    <span className="eb-dimg">
+                      {it.image && <img src={it.image} alt="" loading="lazy" />}
+                      {it.kind === 'collab' && <span className="eb-dtag">✦ {L('Collaboration', 'تعاون')}</span>}
+                      {it.soldOut && <span className="eb-dtag sold">{L('Sold out', 'نفدت')}</span>}
+                    </span>
+                    <span className="eb-dbody">
+                      <svg className="eb-dic" viewBox="0 0 24 24" aria-hidden>{IC[it.icon]}</svg>
+                      <span className="eb-dtxt">
+                        <b>{it.title}</b>
+                        <small>{it.kind === 'collab' && it.partner ? it.partner : ''}{it.kind === 'collab' && it.partner && it.time ? ' · ' : ''}{it.time && <span dir={ar ? 'rtl' : 'ltr'}>{it.time}</span>}</small>
+                        <span className="eb-dprices">
+                          <span className="eb-dp-vis"><small>{ar ? 'لغير النزلاء: ' : 'Visitors: '}</small><b>{it.price}</b></span>
+                          {it.guestPrice && <><span className="eb-dp-sep">·</span><span className="eb-dp-gst"><small>{ar ? 'للنزلاء: ' : 'Guests: '}</small><b>{it.guestPrice}</b></span></>}
+                        </span>
+                      </span>
+                      <span className="eb-go"><Arrow /></span>
+                    </span>
+                  </a>
                 ))}
-              </ul>
+              </div>
             )}
           </div>
         </div>

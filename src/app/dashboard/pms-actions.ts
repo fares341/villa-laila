@@ -253,7 +253,7 @@ export async function eventSave(fd: FormData) {
     savedId = await saveEvent({
       id: id || undefined, kind: str(fd.get('kind')) === 'day_use' ? 'day_use' : 'event',
       titleEn: str(fd.get('titleEn')), titleAr: str(fd.get('titleAr')), summaryEn: str(fd.get('summaryEn')), summaryAr: str(fd.get('summaryAr')),
-      descriptionEn: str(fd.get('descriptionEn')), descriptionAr: str(fd.get('descriptionAr')), includesEn: str(fd.get('includes')),
+      descriptionEn: str(fd.get('descriptionEn')), descriptionAr: str(fd.get('descriptionAr')), includesEn: str(fd.get('includes')), includesAr: str(fd.get('includesAr')),
       priceCents: cents(fd.get('price')) ?? 0, costCents: cents(fd.get('cost')) ?? 0, guestPriceCents: cents(fd.get('guestPrice')),
       capacity: cap === '' ? null : Math.max(1, parseInt(cap, 10) || 1),
       recurrence: (['daily', 'weekly', 'once'].includes(str(fd.get('recurrence'))) ? str(fd.get('recurrence')) : 'once') as any,

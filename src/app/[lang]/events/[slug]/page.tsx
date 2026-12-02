@@ -92,18 +92,28 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   // Breakfast: the same two meals every day, shown side by side (no week view).
   // A breakfast hidden in the booking choices is not shown on the page either. With as many choices as breakfasts,
   // the 1st choice is «Breakfast 1» of the weekly menu and the 2nd is «Breakfast 2»; otherwise matched by name.
-  const allOpts = ev.options ?? [];
-  const pairAll = (menuKind === 'breakfast' || isBreakfastEvent) ? await breakfastPair() : [];
+  // A breakfast event added the same day (e.g. Pool Day + Poolside Breakfast): its breakfast cards are shown here,
+  // with its own prices, and clicking one adds that breakfast to the booking.
+  const isBfRow = (x: { slug: string; title: any }) => /breakfast|فطار|فطور/i.test(`${x.slug} ${tr(x.title, 'en')} ${tr(x.title, 'ar')}`);
+  const addonRows = (ev.addon_event_ids ?? []).length ? (await listPublicEvents()).filter((x) => (ev.addon_event_ids ?? []).includes(x.id)) : [];
+  const bfAddonRow = !isBreakfastEvent ? addonRows.find(isBfRow) ?? null : null;
+  const allOpts = bfAddonRow ? bfAddonRow.options ?? [] : ev.options ?? [];
+  const pairAll = (bfAddonRow || menuKind === 'breakfast' || isBreakfastEvent) ? await breakfastPair() : [];
   const word = (s: string) => (s.toLowerCase().match(/[\p{L}]{4,}/gu) ?? []).filter((w) => !/^(breakfast|فطور|فطار|meal|وجبة)$/.test(w));
   const hiddenNames = allOpts.filter((o) => o.hidden).map((o) => `${o.en} ${o.ar}`.toLowerCase());
   const breakfasts = pairAll.filter((m: any, i: number) => allOpts.length === pairAll.length
     ? !allOpts[i]?.hidden
     : !hiddenNames.some((h) => word(`${m.title?.en ?? ''} ${m.title?.ar ?? ''}`).some((w) => h.includes(w))));
+  const visOpts = allOpts.filter((o) => !o.hidden);
+  const breakfastKeys = breakfasts.map((m: any, i: number) => {
+    if (allOpts.length === pairAll.length) return allOpts[pairAll.indexOf(m)]?.key ?? visOpts[i]?.key ?? '';
+    const w = word(`${m.title?.en ?? ''} ${m.title?.ar ?? ''}`);
+    return visOpts.find((o) => w.some((x) => `${o.en} ${o.ar}`.toLowerCase().includes(x)))?.key ?? visOpts[i]?.key ?? '';
+  });
   // For dinner (either event itself or dinner add-on): always load weeklyMenu('dinner')
   const dinnerMenu = (ev.dinner_cents || menuKind === 'dinner' || isDinnerEvent) ? await weeklyMenu('dinner') : {};
   const menu = menuKind === 'dinner' || isDinnerEvent ? dinnerMenu : (menuKind === 'none' || menuKind === 'breakfast' ? {} : await weeklyMenu(menuKind));
   // Other events that can be added the same day (only the dates they happen on, with seats left).
-  const addonRows = (ev.addon_event_ids ?? []).length ? (await listPublicEvents()).filter((x) => (ev.addon_event_ids ?? []).includes(x.id)) : [];
   const addons = await Promise.all(addonRows.map(async (a) => {
     const l = await seatsLeft(a);
     return {
@@ -187,8 +197,14 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             <BreakfastPair
               ar={isAr}
               meals={breakfasts}
-              priceLabel={showPrice(ev.price_cents, ev.currency, view, lang)}
-              guestPriceLabel={guestUnitCents(ev) != null ? showPrice(guestUnitCents(ev)!, ev.currency, view, lang) : null}
+              optionKeys={breakfastKeys}
+              addonId={bfAddonRow?.id ?? null}
+              priceLabel={bfAddonRow ? showPrice(Number(bfAddonRow.price_cents), bfAddonRow.currency, view, lang) : showPrice(ev.price_cents, ev.currency, view, lang)}
+              guestPriceLabel={(() => {
+                const src = bfAddonRow ?? ev;
+                const g = guestModeOf(src) === 'none' ? null : guestUnitCents(src);
+                return g == null ? null : g === 0 ? (isAr ? 'مجانًا' : 'Free') : showPrice(g, src.currency, view, lang);
+              })()}
             />
           )}
           {ev.dinner_cents ? (
@@ -219,7 +235,8 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               </div>
             ) : (
               <EventBooker
-                hasBreakfastPair={breakfasts.length > 0}
+                hasBreakfastPair={breakfasts.length > 0 && !bfAddonRow}
+                pairAddonId={breakfasts.length > 0 && bfAddonRow ? bfAddonRow.id : null}
                 mealDays={mealDays}
                 lang={lang}
                 slug={ev.slug}

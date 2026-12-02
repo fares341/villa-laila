@@ -91,6 +91,7 @@ export async function POST(req: NextRequest) {
       payMethod: v.payMethod,
       attendees: attendeesOf(raw), requireAttendees: true,
       addonEventId: typeof raw.addon === 'string' && /^[0-9a-f-]{36}$/i.test(raw.addon) ? raw.addon : null,
+      addonOptionKey: typeof raw.addonOption === 'string' && raw.addonOption ? raw.addonOption.slice(0, 40) : null,
     });
 
     await notifyNewEventBooking(booking.id).catch((e) => console.error('[admin bot]', e));

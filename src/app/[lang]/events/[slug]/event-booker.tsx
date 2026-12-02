@@ -23,6 +23,7 @@ const BOOK_ERR: Record<string, { ar: string; en: string }> = {
   'invalid_input:pwyw': { ar: 'اكتب المبلغ اللي حابب تدفعه للتذاكر.', en: 'Write how much you would like to pay for the tickets.' },
   'invalid_input:dinner_off': { en: 'Dinner isn’t available on that day. Untick dinner or pick another day.', ar: 'العشا مش متاح في اليوم ده. شيل العشا أو اختار يوم تاني.' },
   'invalid_input:meal_off': { en: 'That meal isn’t available on that day. Pick another meal or another day.', ar: 'الوجبة دي مش متاحة في اليوم ده. اختار وجبة تانية أو يوم تاني.' },
+  'invalid_input:addon_option': { en: 'Choose one of the breakfasts.', ar: 'اختار نوع الفطار.' },
   'invalid_input:addon_date': { ar: 'الإيفنت الإضافي مش موجود في اليوم ده. اختار يوم تاني أو شيله.', en: 'The extra event isn’t on that day. Pick another day or untick it.' },
   'no_availability:addon': { ar: 'الإيفنت الإضافي مفيهوش أماكن كفاية في اليوم ده.', en: 'There aren’t enough places left in the extra event on that day.' },
   no_availability: { ar: 'عذرًا، الأماكن المتبقية في هذا اليوم لا تكفي. اختر يومًا آخر أو عددًا أقل.', en: 'Sorry, there aren’t enough places left on that date. Pick another date or fewer tickets.' },
@@ -58,9 +59,11 @@ export function EventBooker(props: {
   mealDays?: Record<string, { dinner?: 'hidden' | 'unavailable'; opts?: Record<string, 'hidden' | 'unavailable'> }>;
   addons?: { id: string; title: string; summary?: string; image?: string | null; priceCents: number; guestMode: 'pwyw' | 'fixed' | 'free' | 'percent' | 'none'; guestPriceCents: number | null; time: string; left: Record<string, number | null>; when?: string; next?: string | null; href?: string }[];
   hasBreakfastPair?: boolean;
+  /** The same-day breakfast event chosen with the picture cards above (its checkbox row is not shown). */
+  pairAddonId?: string | null;
 }) {
   const { mealDays = {} } = props;
-  const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [], hasBreakfastPair = false } = props;
+  const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [], hasBreakfastPair = false, pairAddonId = null } = props;
   const show = (c: number) => (view ? showPrice(c, currency, view, lang) : fmt(c, currency, lang === 'ar'));
   const foreign = !!view && view.cur !== currency.toUpperCase();
   const ar = lang === 'ar';
@@ -74,6 +77,19 @@ export function EventBooker(props: {
   const [dinner, setDinner] = useState(false);
   const [addonId, setAddonId] = useState('');
   const [addonOpt, setAddonOpt] = useState('');
+  // Breakfast picture cards → the same-day breakfast and its choice; and back, so the cards show what is added.
+  useEffect(() => {
+    if (!pairAddonId) return;
+    const onChoose = (e: any) => {
+      if (e.detail?.id !== pairAddonId) return;
+      if (e.detail.key) { setAddonId(pairAddonId); setAddonOpt(e.detail.key); } else { setAddonId(''); setAddonOpt(''); }
+    };
+    window.addEventListener('vl:choose-addon', onChoose);
+    return () => window.removeEventListener('vl:choose-addon', onChoose);
+  }, [pairAddonId]);
+  useEffect(() => {
+    if (pairAddonId) window.dispatchEvent(new CustomEvent('vl:addon-changed', { detail: { id: pairAddonId, on: addonId === pairAddonId, key: addonOpt } }));
+  }, [pairAddonId, addonId, addonOpt]);
 
   useEffect(() => {
     const handler = (e: any) => {
@@ -415,7 +431,7 @@ export function EventBooker(props: {
           </label>
         )}
         {/* Linked events that don't happen on the chosen day (or are full): shown greyed with their own days. */}
-        {addons.filter((a) => !dayAddons.includes(a)).map((a) => (
+        {addons.filter((a) => !dayAddons.includes(a) && a.id !== pairAddonId).map((a) => (
           <div key={a.id} className="evb-addon off" aria-disabled="true">
             <input type="checkbox" disabled aria-label={a.title} />
             <span className="evb-addon-t"><b>{ar ? `${a.title}` : a.title}</b>
@@ -423,10 +439,31 @@ export function EventBooker(props: {
             {a.href && <a className="evb-addon-link" href={a.href} target="_blank" rel="noopener noreferrer">{ar ? 'التفاصيل والصور ↗' : 'Details & photos ↗'}</a>}
           </div>
         ))}
-        {dayAddons.map((a) => (
+        {/* The breakfast picked with the picture cards: a short line here (with how to change it) and the form fields. */}
+        {pairAddonId && (() => {
+          const a = addons.find((x) => x.id === pairAddonId);
+          if (!a) return null;
+          const on = addonId === a.id && dayAddons.includes(a);
+          const optLabel = (a as any).options?.find((o: any) => o.key === addonOpt)?.label as string | undefined;
+          const each = hotelGuest && a.guestMode !== 'none' && a.guestPriceCents != null ? a.guestPriceCents : a.priceCents;
+          return (
+            <div className={`evb-addon ${on ? 'on' : ''} ${dayAddons.includes(a) ? '' : 'off'}`}>
+              {on && <input type="hidden" name="addon" value={a.id} />}
+              {on && addonOpt && <input type="hidden" name="addonOption" value={addonOpt} />}
+              <span className="evb-addon-t">
+                <b>{on ? (ar ? `+ ${optLabel ?? a.title} نفس اليوم` : `+ ${optLabel ?? a.title} the same day`) : (ar ? `فطار نفس اليوم: اختاره من الصور فوق` : `Breakfast the same day: pick it from the photos above`)}</b>
+                {!dayAddons.includes(a) && date ? <small>{ar ? 'مش متاح في اليوم ده' : 'Not available on this day'}</small> : on ? <small>{ar ? 'اضغط على الصورة تاني عشان تشيله' : 'Click its photo again to remove it'}</small> : null}
+              </span>
+              {on
+                ? <span className="evb-addon-p num" dir="ltr">{hotelGuest && a.guestMode === 'pwyw' ? (ar ? 'ادفع اللي تحبه' : 'pay what you want') : `+${show(each)}`}</span>
+                : <a className="evb-addon-link" href="#bfpH" onClick={(e) => { e.preventDefault(); document.getElementById('bfpH')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}>{ar ? 'شوف الفطار ↑' : 'See breakfasts ↑'}</a>}
+            </div>
+          );
+        })()}
+        {dayAddons.filter((a) => a.id !== pairAddonId).map((a) => (
           <div key={a.id} className={`evb-addon ${addonId === a.id ? 'on' : ''}`}>
             <label style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0, cursor: 'pointer' }}>
-              <input type="checkbox" name="addon" value={a.id} checked={addonId === a.id} onChange={(e) => setAddonId(e.target.checked ? a.id : '')} />
+              <input type="checkbox" name="addon" value={a.id} checked={addonId === a.id} onChange={(e) => { setAddonId(e.target.checked ? a.id : ''); setAddonOpt((e.target.checked && (a as any).options?.[0]?.key) || ''); }} />
               <span className="evb-addon-t">
                 <b>{ar ? `أضف ${a.title} نفس اليوم` : `Add ${a.title} the same day`}</b>
                 {a.summary && <small style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{a.summary}</small>}

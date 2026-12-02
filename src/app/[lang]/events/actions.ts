@@ -65,7 +65,7 @@ export async function bookEventAction(formData: FormData) {
       slug: v.slug, date: v.date, quantity: v.quantity, optionKey: v.option || null,
       isHotelGuest: isGuest, isCommunityGuest: isCommunity, stayReference: v.stayRef || null, pwywOfferCents, dinner: v.dinner === 'on',
       fullName: v.fullName, email: v.email, phone: v.phone || null, language: lang, payMethod: v.payMethod,
-      attendees: attendeesOf(raw), requireAttendees: true, addonEventId: /^[0-9a-f-]{36}$/i.test(raw.addon || '') ? raw.addon : null,
+      attendees: attendeesOf(raw), requireAttendees: true, addonEventId: /^[0-9a-f-]{36}$/i.test(raw.addon || '') ? raw.addon : null, addonOptionKey: raw.addonOption ? String(raw.addonOption).slice(0, 40) : null,
     });
     code = booking.ticket_code;
     bookingId = booking.id;

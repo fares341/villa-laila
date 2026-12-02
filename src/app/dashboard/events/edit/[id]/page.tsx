@@ -61,7 +61,14 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
               <div><Lbl htmlFor="e-sa">Short summary (Arabic) · نبذة قصيرة بالعربي</Lbl><input id="e-sa" name="summaryAr" dir="rtl" defaultValue={e.summary?.ar ?? ''} className={Input} /></div>
               <div className="sm:col-span-2"><Lbl htmlFor="e-de">Description (English) · تفاصيل الفعالية بالإنجليزي</Lbl><RichTextarea id="e-de" name="descriptionEn" defaultValue={e.description?.en ?? ''} placeholder="What the event is, what happens, what to bring…" /></div>
               <div className="sm:col-span-2"><Lbl htmlFor="e-da">Description (Arabic) · تفاصيل الفعالية بالعربي</Lbl><RichTextarea id="e-da" name="descriptionAr" dir="rtl" defaultValue={e.description?.ar ?? ''} placeholder="الإيفنت عن إيه، هيحصل فيه إيه، تجيب معاك إيه…" /></div>
-              <div className="sm:col-span-2"><Lbl htmlFor="e-in">What’s included (one per line) · ما يتضمنه الحجز</Lbl><textarea id="e-in" name="includes" rows={3} defaultValue={(e.includes ?? []).map((x: any) => x.en).join('\n')} className={Input} /></div>
+            </div>
+          </Card>
+
+          <Card title="What’s included · السعر بيشمل" className="border-2 border-cocoa-200">
+            <p className="mb-3 text-xs text-slate-500">One thing per line (e.g. Pool access · Towel · Welcome drink). Shown on the event page under «Your ticket includes» with a ✓. Leave Arabic empty to use the English.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Lbl htmlFor="e-in">Included (English)</Lbl><textarea id="e-in" name="includes" rows={5} defaultValue={(e.includes ?? []).map((x: any) => x.en).join('\n')} placeholder={'Pool access\nTowel\nWelcome drink'} className={Input} /></div>
+              <div><Lbl htmlFor="e-ina">السعر بيشمل (عربي)</Lbl><textarea id="e-ina" name="includesAr" rows={5} dir="rtl" defaultValue={(e.includes ?? []).map((x: any) => x.ar ?? '').join('\n')} placeholder={'دخول البيسين\nفوطة\nمشروب ترحيب'} className={Input} /></div>
             </div>
           </Card>
 
