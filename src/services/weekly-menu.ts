@@ -494,3 +494,18 @@ export async function saveMealDayStatus(items: { day: string; meal: Meal; slot: 
   }
   await audit(actor, 'menu.day_status', 'meal_day_status', null, { changed: items.length });
 }
+
+/** Every meal of the weekly menus, to pick as a «meal of the night» in the event / collab editor. */
+export async function menuChoices(): Promise<{ key: string; group: string; label: string; titleAr: string; titleEn: string; points: string; img: string | null }[]> {
+  const out = [];
+  for (const meal of ['dinner', 'breakfast'] as const) {
+    const wk = await weeklyMenu(meal);
+    for (const d of meal === 'breakfast' ? BREAKFAST_SLOTS : WEEKDAYS) {
+      const m = wk[d.d];
+      if (!m || !(m.title.en || m.title.ar)) continue;
+      out.push({ key: `${meal}:${d.d}`, group: meal === 'dinner' ? 'Dinner menu' : 'Breakfast menu', label: `${d.en} · ${m.title.en || m.title.ar}`,
+        titleAr: m.title.ar ?? '', titleEn: m.title.en ?? '', points: (m.description.en || m.description.ar || m.dishes.map((x) => x.en || x.ar).filter(Boolean).join('\n')) ?? '', img: m.img });
+    }
+  }
+  return out;
+}

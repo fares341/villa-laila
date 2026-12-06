@@ -1,6 +1,9 @@
 import { EventFormEnhancer } from './form-enhancer';
 import { ConfirmButton } from '@/components/ConfirmButton';
-import { deleteEventAction } from '../../actions';
+import { deleteEventAction, cancelEventDayAction } from '../../actions';
+import { MealsEditor } from '../../../collabs/[id]/meal-slot';
+import { menuChoices } from '@/services/weekly-menu';
+import { upcomingDates } from '@/lib/event-dates';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
@@ -35,11 +38,15 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
   const others = await q<any>(`SELECT id, title, price_cents, recurrence, weekdays, once_date FROM events WHERE active AND ($1::uuid IS NULL OR id <> $1::uuid) ORDER BY sort_order, slug LIMIT 40`, [isNew ? null : e.id]);
   const why = isNew ? null : hiddenReason(e);
   const profitPer = Number(e.price_cents ?? 0) - Number(e.cost_per_attendee_cents ?? 0);
+  const choices = await menuChoices();
+  const meals = (e.meals ?? []).map((m: any) => ({ ...m, title: m.title ?? {}, points: m.points ?? {}, img: m.img ?? null, from: m.from ?? null, price_cents: m.price_cents ?? null }));
+  const nextDates = isNew ? [] : upcomingDates(e, 30, new Date()).filter((d) => !(e.closed_dates ?? []).includes(d));
 
   return (
     <>
       <PageHeader title={isNew ? (e.kind === 'day_use' ? 'New day-use package' : 'New event') : tr(e.title, 'en')} sub="Saving publishes it on the website right away (if active). Bookings stop automatically when capacity is reached.">
         <Link href="/dashboard/events" className={BtnGhost}><Icon name="chevron-left" size={16} /> Events</Link>
+        {!isNew && <Link href={`/dashboard/events/edit/${e.id}/invite`} className={BtnGhost}><Icon name="message-square" size={16} /> Invite people · دعوة بالإيميل</Link>}
         {!isNew && <a href={`/ar/events/${e.slug}${e.active ? '' : '?preview=1'}`} target="_blank" rel="noopener" className={Btn}><Icon name="external-link" size={16} /> {e.active ? 'View page · شوف الصفحة' : 'Preview (hidden) · معاينة'}</a>}
       </PageHeader>
       <Flash sp={sp} />
@@ -115,6 +122,12 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
                 <label key={d} className="flex items-center gap-1.5 rounded-lg border border-cocoa-200 px-3 py-1.5 text-sm has-[:checked]:border-cocoa-800 has-[:checked]:bg-cocoa-800 has-[:checked]:text-white cursor-pointer">
                   <input type="checkbox" name="weekdays" value={i} defaultChecked={(e.weekdays ?? []).includes(i)} className="sr-only" />{d}</label>))}</div>
             </fieldset>
+          </Card>
+
+          <Card title="Meals of the night (optional) · وجبات الليلة">
+            <input type="hidden" name="meals_present" value="1" />
+            <p className="mb-3 text-xs text-slate-500">Pick a meal from Villa Layla’s weekly menu, or add a meal of its own (photo, name, up to 6 points, optional price). Shown on the event page under «On the menu». Empty slots are skipped.</p>
+            <MealsEditor initial={meals} choices={choices} />
           </Card>
 
           <Card title="Extra questions on the booking form (optional) · أسئلة زيادة">
@@ -259,6 +272,23 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
         </div>
       </form>
 
+      {!isNew && nextDates.length > 0 && (
+        <Card title="Cancel a date and message everyone · إلغاء يوم" className="mt-6">
+          <form action={cancelEventDayAction} className="grid gap-3">
+            <input type="hidden" name="eventId" value={e.id} /><input type="hidden" name="back" value={`/dashboard/events/edit/${e.id}`} />
+            <div className="max-w-xs"><Lbl htmlFor="cx-d">Date</Lbl><select id="cx-d" name="date" className={Input}>{nextDates.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
+            <p className="text-xs text-slate-600">Every booking of that day is cancelled (they stay on the list as cancelled) and each guest gets the message in their language. <b>{'{name}'}</b> = first name, <b>{'{event}'}</b> = the event, <b>{'{date}'}</b> = the day. Sent on WhatsApp (when set up) and by e-mail.</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-700">Message in English</span>
+                <textarea name="msgEn" rows={4} className={Input} defaultValue={'Hi {name}, we are sorry: {event} on {date} is cancelled. If you paid, we will refund you in full. Reply here with any question.\nVilla Layla'} /></label>
+              <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-700">الرسالة بالعربي</span>
+                <textarea name="msgAr" dir="rtl" rows={4} className={Input} defaultValue={'أهلاً {name}، بنعتذر جدًا: {event} يوم {date} اتلغى. لو كنت دفعت هنرجعلك فلوسك كاملة. ابعتلنا هنا لو عندك أي سؤال.\nفيلا ليلى'} /></label>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" name="keepOpen" /> Keep the day open for new bookings (normally it closes)</label>
+            <ConfirmButton message="Cancel this date and send the message to everyone who booked it?" className="justify-self-start rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800">Cancel the date and send</ConfirmButton>
+          </form>
+        </Card>
+      )}
       {!isNew && (
         <Card title="Make a copy for another date · نسخة لتاريخ تاني" className="mt-6">
           <form action={eventCloneAction} className="flex flex-wrap items-end gap-3">

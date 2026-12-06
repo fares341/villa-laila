@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
 import { eventTabs } from '../../events/tabs';
@@ -10,7 +10,7 @@ import { ConfirmButton } from '@/components/ConfirmButton';
 import { RichTextarea } from '@/components/rich-textarea';
 import { getCollab, listRsvps, answerText, ticketMoney, partnerNames, type Collab, type CollabQuestion } from '@/services/collabs';
 import { siteBase } from '@/lib/base-url';
-import { weeklyMenu, WEEKDAYS, BREAKFAST_SLOTS } from '@/services/weekly-menu';
+import { menuChoices } from '@/services/weekly-menu';
 import { MealsEditor, type MenuChoice } from './meal-slot';
 import { QuestionsEditor } from './questions-editor';
 import { VideoCover } from './video-cover';
@@ -28,7 +28,9 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
   const u = await requireUser('events.bookings');
   const { id } = await params;
   const sp = await searchParams;
-  const isNew = id === 'new';
+  // New collab events are made as events (New event → «+ Add partner»).
+  if (id === 'new') redirect('/dashboard/events/edit/new');
+  const isNew = false as boolean;
   const money = (x?: number | null) => (x == null ? '' : String(x / 100));
   const others = await q<any>(`SELECT id, title, price_cents FROM events WHERE active ORDER BY sort_order, slug LIMIT 40`).catch(() => []);
   if (!isNew && !/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -41,25 +43,16 @@ export default async function EditCollab({ params, searchParams }: { params: Pro
   const link = isNew ? '' : `${await siteBase().catch(() => '')}/c/${c.slug}`;
   const meals = (c.meals ?? []).map((m: any) => ({ ...m, title: m.title ?? {}, points: m.points ?? {}, img: m.img ?? null, from: m.from ?? null, price_cents: m.price_cents ?? null }));
   // The villa's weekly menu (dinner and breakfast), to pick a meal from instead of uploading one.
-  const choices: MenuChoice[] = [];
-  for (const meal of ['dinner', 'breakfast'] as const) {
-    const wk = await weeklyMenu(meal);
-    for (const d of meal === 'breakfast' ? BREAKFAST_SLOTS : WEEKDAYS) {
-      const m = wk[d.d];
-      if (!m || !(m.title.en || m.title.ar)) continue;
-      choices.push({ key: `${meal}:${d.d}`, group: meal === 'dinner' ? 'Dinner menu' : 'Breakfast menu', label: `${d.en} · ${m.title.en || m.title.ar}`,
-        titleAr: m.title.ar ?? '', titleEn: m.title.en ?? '', points: (m.description.en || m.description.ar || m.dishes.map((x) => x.en || x.ar).filter(Boolean).join('\n')) ?? '', img: m.img });
-    }
-  }
+  const choices: MenuChoice[] = await menuChoices();
 
   return (
     <>
       <PageHeader title={isNew ? 'New collab event' : `${c.title?.en || c.title?.ar} & ${partnerNames(c as Collab)}`} sub="Our logo & the partner’s logo, the description, photos, the meals, then the sign-up form. Share the link on Instagram stories.">
-        <Link href="/dashboard/collabs" className={BtnGhost}><Icon name="chevron-left" size={16} /> Collab events</Link>
+        <Link href="/dashboard/events?tab=events" className={BtnGhost}><Icon name="chevron-left" size={16} /> Events list</Link>
         {!isNew && <a href={`/c/${c.slug}`} target="_blank" rel="noopener" className={BtnGhost}><Icon name="external-link" size={16} /> Open the page</a>}
         {!isNew && canEdit && <Link href={`/dashboard/collabs/${c.id}/invite`} className={Btn}><Icon name="message-square" size={16} /> Invite people</Link>}
       </PageHeader>
-      <SubTabs tabs={eventTabs(canEdit)} current="/dashboard/collabs" />
+      <SubTabs tabs={eventTabs(canEdit)} current="/dashboard/events?tab=events" />
       <Flash sp={sp} />
       {!isNew && (
         <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-cocoa-200 bg-white px-4 py-3 text-sm">

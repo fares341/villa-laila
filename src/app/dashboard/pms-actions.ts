@@ -288,6 +288,21 @@ export async function eventSave(fd: FormData) {
       communityName: str(fd.get('communityName')), communityMode: str(fd.get('communityMode')), communityPrice: str(fd.get('communityPrice')), communityPct: str(fd.get('communityPct')),
       guestPct: str(fd.get('guestPct')), addressAr: str(fd.get('addressAr')), addressEn: str(fd.get('addressEn')), mapUrl: str(fd.get('mapUrl')), waGroup: str(fd.get('waGroup')),
     }, u.email);
+    // Meals of the night (m{i}_… rows of the meals editor, same as collab pages).
+    if (fd.get('meals_present')) {
+      const { setEventMeals } = await import('@/services/events');
+      const fileOf = async (v: FormDataEntryValue | null) => v && typeof v !== 'string' && (v as File).size ? { bytes: Buffer.from(await (v as File).arrayBuffer()), mime: (v as File).type || 'application/octet-stream', name: (v as File).name } : null;
+      const rows = [];
+      for (let i = 0; i < 8; i++) {
+        if (fd.get(`m${i}_present`) == null) continue;
+        rows.push({
+          titleAr: str(fd.get(`m${i}_titleAr`)), titleEn: str(fd.get(`m${i}_titleEn`)), pointsAr: str(fd.get(`m${i}_pointsAr`)), pointsEn: str(fd.get(`m${i}_pointsEn`)),
+          img: str(fd.get(`m${i}_img`)) || null, photo: await fileOf(fd.get(`m${i}_photo`)), remove: fd.get(`m${i}_remove`) === 'on',
+          pick: str(fd.get(`m${i}_mode`)) === 'menu' ? str(fd.get(`m${i}_pick`)) : '', price: str(fd.get(`m${i}_price`)),
+        });
+      }
+      await setEventMeals(savedId, rows, u.email);
+    }
     // The options collab events had: price type & note, partner InstaPay, extra questions, sign-up e-mails, ticket link, page colour.
     if (fd.get('co_present')) {
       const { setEventCollabOptions } = await import('@/services/events');
@@ -317,6 +332,22 @@ export async function eventCloneAction(fd: FormData) {
   } catch (e) { go(`/dashboard/events/edit/${id}`, 'err', msg(e)); }
   revalidatePath('/dashboard/events');
   go(`/dashboard/events/edit/${copy}`, 'ok', 'This is the copy. It is hidden from the website: check it, then set it to shown and save.');
+}
+
+/** E-mail invitations for an event (past guests picked in the list + e-mails written). */
+export async function eventInviteAction(fd: FormData) {
+  const u = await requireUser('events.manage');
+  const id = str(fd.get('id'));
+  const back = `/dashboard/events/edit/${id}/invite`;
+  const extra = str(fd.get('extra')).split(/[\s,;]+/).filter(Boolean);
+  let r = { sent: 0, failed: 0, skipped: 0 };
+  try {
+    const { sendEventInvites } = await import('@/services/event-invites');
+    const { siteBase } = await import('@/lib/base-url');
+    r = await sendEventInvites(id, [...fd.getAll('to').map(String), ...extra], { subject: str(fd.get('subject')), message: String(fd.get('message') ?? ''), lang: str(fd.get('lang')) === 'en' ? 'en' : 'ar' }, await siteBase().catch(() => ''), u.email);
+  } catch (e) { go(back, 'err', msg(e)); }
+  revalidatePath(back);
+  go(back, r.failed ? 'err' : 'ok', `Sent ${r.sent}${r.failed ? `, failed ${r.failed}` : ''}${r.skipped ? `, skipped ${r.skipped} (asked for no invitations)` : ''}.`);
 }
 
 /* ───────── Channel manager ───────── */

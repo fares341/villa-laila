@@ -108,22 +108,10 @@ export type CollabInput = {
 
 const points = (s: unknown) => String(s ?? '').split(/\r?\n/).map((x) => x.trim().replace(/^[-•*·]\s*/, '').slice(0, 160)).filter(Boolean).slice(0, 6).join('\n');
 
-export async function saveCollab(v: CollabInput, actor: string): Promise<string> {
-  const partner = clean(v.partnerName, 80);
-  if (!partner) throw new BookingError('INVALID_INPUT', 'Write the partner’s name');
-  const title = { ar: clean(v.titleAr, 120), en: clean(v.titleEn, 120) };
-  if (!title.ar && !title.en) throw new BookingError('INVALID_INPUT', 'Write the event title');
-  const date = v.date && /^\d{4}-\d{2}-\d{2}$/.test(v.date) ? v.date : null;
-  const time = (t?: string) => (t && /^\d{2}:\d{2}$/.test(t) ? t : null);
-  const accent = /^#[0-9a-f]{6}$/i.test(v.accent || '') ? v.accent! : '#D29A45';
-  const link = /^https?:\/\/\S+$/i.test(v.partnerLink || '') ? clean(v.partnerLink, 300) : v.partnerLink ? `https://instagram.com/${clean(v.partnerLink, 60).replace(/^@/, '')}` : null;
-  const old = v.id ? await getCollab(v.id) : null;
-  if (v.id && !old) throw new BookingError('NOT_FOUND');
-  const logo = v.logo ? await savePhoto(v.logo) : old?.partner_logo ?? null;
-  const photos = [...(v.keepPhotos ?? old?.photos ?? []).filter((p) => (old?.photos ?? []).includes(p))];
-  for (const f of v.newPhotos ?? []) photos.push(await savePhoto(f));
+/** Meals of the night from the editor rows: picked from the weekly menu, or a meal of its own (photo, name, points, price). Used by collab pages and events. */
+export async function buildMeals(list: NonNullable<CollabInput['meals']>): Promise<CollabMeal[]> {
   const meals: CollabMeal[] = [];
-  for (const m of v.meals ?? []) {
+  for (const m of list) {
     if (m.remove) continue;
     const priceCents = m.price && Number(m.price) > 0 ? Math.round(Number(m.price) * 100) : null;
     const pk = /^(dinner|breakfast):([0-6])$/.exec(m.pick ?? '');
@@ -140,6 +128,24 @@ export async function saveCollab(v: CollabInput, actor: string): Promise<string>
     if (!t.ar && !t.en) continue;
     meals.push({ title: t, points: { ar: points(m.pointsAr), en: points(m.pointsEn) }, img: m.photo ? await savePhoto(m.photo) : m.img, price_cents: priceCents });
   }
+  return meals.slice(0, 8);
+}
+
+export async function saveCollab(v: CollabInput, actor: string): Promise<string> {
+  const partner = clean(v.partnerName, 80);
+  if (!partner) throw new BookingError('INVALID_INPUT', 'Write the partner’s name');
+  const title = { ar: clean(v.titleAr, 120), en: clean(v.titleEn, 120) };
+  if (!title.ar && !title.en) throw new BookingError('INVALID_INPUT', 'Write the event title');
+  const date = v.date && /^\d{4}-\d{2}-\d{2}$/.test(v.date) ? v.date : null;
+  const time = (t?: string) => (t && /^\d{2}:\d{2}$/.test(t) ? t : null);
+  const accent = /^#[0-9a-f]{6}$/i.test(v.accent || '') ? v.accent! : '#D29A45';
+  const link = /^https?:\/\/\S+$/i.test(v.partnerLink || '') ? clean(v.partnerLink, 300) : v.partnerLink ? `https://instagram.com/${clean(v.partnerLink, 60).replace(/^@/, '')}` : null;
+  const old = v.id ? await getCollab(v.id) : null;
+  if (v.id && !old) throw new BookingError('NOT_FOUND');
+  const logo = v.logo ? await savePhoto(v.logo) : old?.partner_logo ?? null;
+  const photos = [...(v.keepPhotos ?? old?.photos ?? []).filter((p) => (old?.photos ?? []).includes(p))];
+  for (const f of v.newPhotos ?? []) photos.push(await savePhoto(f));
+  const meals = await buildMeals(v.meals ?? []);
 
   const payMethods = (v.payMethods && v.payMethods.length ? v.payMethods : ['cash']).filter((m) => ['cash', 'instapay', 'paymob'].includes(m));
   const partnerInstapay: PartnerInstapay = {

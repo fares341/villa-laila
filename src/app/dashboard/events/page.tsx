@@ -1,4 +1,5 @@
 import type React from 'react';
+import { CollabCard } from './collab-card';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
@@ -297,6 +298,12 @@ function OrderButtons({ id, first, last, peers }: { id: string; first: boolean; 
 }
 
 async function EventsList({ from, to, canEdit }: { from: string; to: string; canEdit: boolean }) {
+  const { listCollabs } = await import('@/services/collabs');
+  const { siteBase } = await import('@/lib/base-url');
+  const [collabs, base] = await Promise.all([listCollabs().catch(() => []), siteBase().catch(() => '')]);
+  const todayC = new Date().toISOString().slice(0, 10);
+  const collabShown = collabs.filter((c) => c.active && !c.cancelled_at && !(c.event_date != null && c.event_date < todayC));
+  const collabHidden = collabs.filter((c) => !collabShown.includes(c));
   const [events, profit, pubEvents, mediaCounts] = await Promise.all([
     q<any>(`SELECT ${EVENT_COLS} FROM events ORDER BY active DESC, sort_order, slug`),
     eventProfit(from, to), listPublicEvents(),
@@ -325,11 +332,12 @@ async function EventsList({ from, to, canEdit }: { from: string; to: string; can
         <div className="flex flex-1 flex-col gap-3 p-4">
           <div>
             <h3 className="text-base font-semibold leading-snug text-cocoa-900">{tr(e.title, 'en')}</h3>
+            {(e.partners ?? []).length > 0 && <p className="mt-1 text-xs font-semibold text-violet-800">✦ Collab with {(e.partners as any[]).map((p) => p.name).join(' & ')}</p>}
             <p className="mt-0.5 text-xs text-slate-500">{e.kind === 'day_use' ? 'Day-use' : 'Event'} · {when(e)} · {e.start_time}–{e.end_time}</p>
             {why && <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">{why}</p>}
           </div>
           <dl className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-cocoa-50 px-2 py-2"><dt className="text-[11px] text-slate-500">Price</dt><dd className="text-sm font-semibold tabular-nums">{fmt(Number(e.price_cents))}</dd></div>
+            <div className="rounded-xl bg-cocoa-50 px-2 py-2"><dt className="text-[11px] text-slate-500">Price</dt><dd className="text-sm font-semibold tabular-nums">{e.price_mode === 'free' ? 'Free' : e.price_mode === 'pwyw' ? 'Pay what you want' : fmt(Number(e.price_cents))}</dd></div>
             <div className="rounded-xl bg-cocoa-50 px-2 py-2"><dt className="text-[11px] text-slate-500">Sold</dt><dd className="text-sm font-semibold tabular-nums">{pr.tickets}{pr.pending ? <span className="text-xs text-amber-700"> +{pr.pending}</span> : null}</dd></div>
             <div className="rounded-xl bg-emerald-50 px-2 py-2"><dt className="text-[11px] text-slate-500">Profit</dt><dd className="text-sm font-semibold tabular-nums text-emerald-700">{fmt(profitCents)}</dd></div>
           </dl>
@@ -376,15 +384,22 @@ async function EventsList({ from, to, canEdit }: { from: string; to: string; can
       <div id="order" className="mb-4 rounded-xl border border-cocoa-200 bg-white px-4 py-3 text-sm text-slate-700">
         <b className="text-cocoa-800">{shown.length} on the website</b>, shown in this order on the home page and the Events page{canEdit ? ': use the arrows on each card to move it (the first arrow puts it first).' : '.'} Profit is for {from} to {to}.
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{shown.map((r, i) => card(r, i, shown))}</div>
-      {hidden.length > 0 && (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {shown.map((r, i) => card(r, i, shown))}
+        {/* Collab pages made before events had partners: same list, they open their own page and ticket list. */}
+        {collabShown.map((c) => <CollabCard key={c.id} c={c} base={base} canEdit={canEdit} today={todayC} />)}
+      </div>
+      {hidden.length + collabHidden.length > 0 && (
         <details className="mt-10 border-t border-slate-200 pt-6" open>
           <summary className="cursor-pointer select-none text-base font-bold text-slate-800 flex items-center gap-2">
-            <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-100 text-xs font-bold text-amber-900">{hidden.length}</span>
-            Hidden / Draft Events · فعاليات مخفية كمسودة ({hidden.length})
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-100 text-xs font-bold text-amber-900">{hidden.length + collabHidden.length}</span>
+            Hidden, past & draft events · فعاليات مخفية أو خلصت
           </summary>
           <p className="mt-1 text-xs text-slate-500">These events are not visible on the website. Click «Publish» to show on the website, or «Delete» to remove.</p>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{hidden.map((r, i) => card(r, i, hidden))}</div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {hidden.map((r, i) => card(r, i, hidden))}
+            {collabHidden.map((c) => <CollabCard key={c.id} c={c} base={base} canEdit={canEdit} today={todayC} />)}
+          </div>
         </details>
       )}
     </>

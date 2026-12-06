@@ -153,6 +153,16 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   })]).filter(([, v]) => (v as string[]).length));
   const dinnerDays = Object.fromEntries(ev.dates.slice(0, 60).map((d) => [d, dayStatus[dayKey(d, 'dinner')]]).filter(([, v]) => v));
   const hasMenu = Object.values(menu).some(Boolean);
+  // Meals of the night (set in the editor, like collab pages). A meal picked from the weekly menu follows the menu.
+  const nightMenus = (ev.meals ?? []).some((m) => m.from) ? { dinner: await weeklyMenu('dinner'), breakfast: await weeklyMenu('breakfast') } : null;
+  const tl = (o: { ar?: string; en?: string } | undefined) => (isAr ? o?.ar || o?.en : o?.en || o?.ar) || '';
+  const nightMeals = (ev.meals ?? []).map((m) => {
+    const pk = m.from ? /^(dinner|breakfast):([0-6])$/.exec(m.from) : null;
+    const d = pk && nightMenus ? nightMenus[pk[1] as 'dinner' | 'breakfast'][Number(pk[2])] : null;
+    if (!d || !(d.title.ar || d.title.en)) return m;
+    const pts = (x: 'ar' | 'en') => (d.description[x] || d.dishes.map((y) => y[x] || '').filter(Boolean).join('\n')).split(/\r?\n/).map((l) => l.trim().replace(/^[-•*·]\s*/, '')).filter(Boolean).slice(0, 6).join('\n');
+    return { ...m, title: d.title, points: { ar: pts('ar'), en: pts('en') }, img: d.img ?? m.img };
+  }).filter((m) => tl(m.title));
   const errMsg = sp.error ? L(ERR[sp.error] ?? ERR[sp.error.split(':')[0]] ?? ERR.generic) : null;
   const schedule = scheduleLabel(ev, lang, (d) => dateLabel(d, lang, { weekday: 'long', day: 'numeric', month: 'long' }));
   const time = `${timeLabel(ev.start_time, lang)} – ${timeLabel(ev.end_time, lang)}`;
@@ -241,6 +251,25 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                 return g == null ? null : g === 0 ? (isAr ? 'مجانًا' : 'Free') : showPrice(g, src.currency, view, lang);
               })()}
             />
+          )}
+          {nightMeals.length > 0 && (
+            <section className="evd-night-meals" aria-labelledby="nmH">
+              <h2 id="nmH">{isAr ? 'المنيو' : 'On the menu'}</h2>
+              <div className="cb-meals">
+                {nightMeals.map((m, i) => {
+                  const pts = tl(m.points).split(/\n+/).filter(Boolean);
+                  return (
+                    <article key={i} className="cb-meal">
+                      {m.img && <img src={m.img} alt={tl(m.title)} loading="lazy" />}
+                      <div className="cb-meal-body">
+                        <div className="cb-meal-head"><h3>{tl(m.title)}</h3>{m.price_cents ? <span className="cb-meal-price" dir="ltr">{showPrice(m.price_cents, ev.currency, view, lang)}</span> : null}</div>
+                        {pts.length > 0 && <ul>{pts.map((p, j) => <li key={j}>{p}</li>)}</ul>}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
           )}
           {ev.dinner_cents ? (
             <WeekMenuCard ar={isAr} menu={dinnerMenu} dayStatus={dinnerDays} dates={dates} initialDate={initialDate} today={todayLocal()} priceLabel={showPrice(ev.dinner_cents, ev.currency, view, lang)} />

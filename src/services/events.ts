@@ -56,6 +56,8 @@ export type EventRow = Schedule & {
   signup_mode?: 'here' | 'link';
   signup_url?: string | null;
   accent?: string | null;
+  /** Meals of the night (like collab pages): from the weekly menu or its own (photo, name, points, price). */
+  meals?: { title: { ar?: string; en?: string }; points: { ar?: string; en?: string }; img: string | null; from?: string | null; price_cents?: number | null }[];
 };
 export type GuestMode = 'pwyw' | 'fixed' | 'free' | 'percent' | 'none';
 export const guestModeOf = (e: Pick<EventRow, 'guest_mode' | 'guest_price_cents'> & { guest_discount_pct?: number | null }): GuestMode =>
@@ -163,7 +165,7 @@ export type EventQuestion = { id: string; label: { ar: string; en: string }; typ
 
 export const EVENT_COLS = `id, slug, title, summary, description, includes, image, price_cents, guest_price_cents, deposit_cents, dinner_cents, currency, start_time, end_time, recurrence, weekdays,
   once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily, partners,
-  price_mode, price_note, partner_instapay, questions, notify_emails, signup_mode, signup_url, accent`;
+  price_mode, price_note, partner_instapay, questions, notify_emails, signup_mode, signup_url, accent, meals`;
 
 const HELD = `(status IN ('paid','pending_verification','pay_on_site') OR (status='awaiting_payment' AND (hold_expires_at IS NULL OR hold_expires_at > now())))`;
 
@@ -651,4 +653,12 @@ export async function cloneEvent(eventId: string, date: string | null, actor: st
   await q(`UPDATE events SET image='/api/media/event/' || id::text || '?v=' || extract(epoch from now())::bigint WHERE id=$1 AND image_bytes IS NOT NULL`, [id]);
   await audit(actor, 'event.clone', 'event', id, { from: eventId, date });
   return id;
+}
+
+/** Meals of the night of an event (rows from the editor, the same as on collab pages). */
+export async function setEventMeals(eventId: string, rows: Parameters<typeof import('./collabs').buildMeals>[0], actor: string) {
+  const { buildMeals } = await import('./collabs');
+  const meals = await buildMeals(rows);
+  await q(`UPDATE events SET meals=$2, updated_at=now() WHERE id=$1`, [eventId, JSON.stringify(meals)]);
+  await audit(actor, 'event.meals', 'event', eventId, { meals: meals.length });
 }
