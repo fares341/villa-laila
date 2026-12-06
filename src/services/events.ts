@@ -107,11 +107,20 @@ export const makeTicketCode = () => 'EV-' + Array.from({ length: 6 }, () => ALPH
  */
 export const eventPaymobOn = (currency?: string) => process.env.EVENT_PAYMOB === '1' && paymobEnabled(currency);
 
-export function liveMethods(ev: Pick<EventRow, 'pay_methods' | 'currency'>, w: Wallets): PayMethod[] {
+/** The event's own InstaPay account (a partner's or any other), when it has one. */
+export const eventInstapay = (ev: { partner_instapay?: EventRow['partner_instapay'] | null }) => {
+  const p = ev.partner_instapay ?? {};
+  return p.address || p.phone ? { address: p.address || '', phone: p.phone || '', name: p.name || '', link: p.link || '' } : null;
+};
+
+export function liveMethods(ev: Pick<EventRow, 'pay_methods' | 'currency'> & { partner_instapay?: EventRow['partner_instapay'] | null }, w: Wallets): PayMethod[] {
   const egp = (ev.currency || 'EGP').toUpperCase() === 'EGP';
+  // InstaPay is offered when the event is ticked for it and there is an account to send to: the event's own
+  // (like collab pages), else the main one (Events → Payment accounts, switched on).
+  const instapayOk = egp && (!!eventInstapay(ev) || (w.instapay.enabled && !!(w.instapay.address || w.instapay.phone)));
   // Vodafone Cash is no longer offered (owner, Oct 2026); old bookings paid that way still show as such.
   // Card (Paymob) only when EVENT_PAYMOB=1 (owner, Nov 2026: Paymob goes live later; until then pay at the villa).
-  const live = ev.pay_methods.filter((m) => (m === 'paymob' ? eventPaymobOn(ev.currency) : m === 'instapay' ? egp && w.instapay.enabled && !!(w.instapay.address || w.instapay.phone) : m === 'cash'));
+  const live = ev.pay_methods.filter((m) => (m === 'paymob' ? eventPaymobOn(ev.currency) : m === 'instapay' ? instapayOk : m === 'cash'));
   // An event that only took the card still takes bookings: pay at the villa, reception confirms.
   return live.length ? live : ['cash'];
 }
@@ -628,10 +637,12 @@ export async function setEventCollabOptions(eventId: string, v: EventCollabInput
   if (signupMode === 'link' && !signupUrl) throw new BookingError('INVALID_INPUT', 'Write the ticket link (for «On another link»)');
   const link = clean(v.instapayLink, 300);
   // This event's own InstaPay (any account, a partner's or not): same rules as the main account.
-  const ipAddr = clean(v.instapayAddress, 80).replace(/\s+/g, '').toLowerCase();
+  // «yucimoune» or «yucimoune@instapay» or «@yucimoune»: saved as yucimoune@instapay.
+  let ipAddr = clean(v.instapayAddress, 80).replace(/\s+/g, '').toLowerCase().replace(/^@/, '');
+  if (ipAddr && !ipAddr.includes('@')) ipAddr += '@instapay';
   const ipPhone = clean(v.instapayPhone, 30).replace(/[^\d+]/g, '').replace(/^\+?20(?=1)/, '0');
-  if (ipAddr && !/^[a-z0-9._-]{2,40}@instapay$/.test(ipAddr)) throw new BookingError('INVALID_INPUT', 'The event InstaPay address looks like name@instapay');
-  if (ipPhone && !/^01[0125]\d{8}$/.test(ipPhone)) throw new BookingError('INVALID_INPUT', 'The event InstaPay number should be an Egyptian mobile like 01012345678');
+  if (ipAddr && !/^[a-z0-9._-]{2,40}@instapay$/.test(ipAddr)) throw new BookingError('INVALID_INPUT', `InstaPay address «${ipAddr}» was not saved: it looks like name@instapay (letters, numbers, . _ -)`);
+  if (ipPhone && !/^01[0125]\d{8}$/.test(ipPhone)) throw new BookingError('INVALID_INPUT', `InstaPay number «${ipPhone}» was not saved: write an Egyptian mobile like 01012345678`);
   if (link && !/^https:\/\/\S+$/i.test(link)) throw new BookingError('INVALID_INPUT', 'The event InstaPay link must start with https://');
   const instapay = { address: ipAddr, name: clean(v.instapayName, 80), phone: ipPhone, link };
   const accent = /^#[0-9a-f]{6}$/i.test(v.accent || '') && v.accent!.toLowerCase() !== '#d29a45' ? v.accent!.toLowerCase() : null;

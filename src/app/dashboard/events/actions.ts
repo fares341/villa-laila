@@ -72,7 +72,8 @@ export async function saveWalletsAction(f: FormData) {
   await requireUser('events.manage');
   try {
     // InstaPay as guests will see it: an address (name@instapay) and/or an Egyptian mobile number, the account name, an optional https link.
-    const address = S(f, 'ipAddress').replace(/\s+/g, '').toLowerCase();
+    let address = S(f, 'ipAddress').replace(/\s+/g, '').toLowerCase().replace(/^@/, '');
+    if (address && !address.includes('@')) address += '@instapay';
     const phone = S(f, 'ipPhone').replace(/[^\d+]/g, '').replace(/^\+?20(?=1)/, '0');
     const link = S(f, 'ipLink');
     const enabled = f.get('ipOn') === 'on';
