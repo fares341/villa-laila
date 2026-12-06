@@ -1,6 +1,7 @@
 import type React from 'react';
 import { CollabCard } from './collab-card';
 import { InstapaySettings } from './instapay-settings';
+import { ChatgptCard } from './chatgpt-card';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
@@ -422,6 +423,8 @@ async function Settings({ wallets, bot, isOwner }: { wallets: Awaited<ReturnType
           <button className={Btn}><Icon name="check" size={16} /> Save InstaPay</button>
         </form>
       </Card>
+
+      <ChatgptCard base={await (await import('@/lib/base-url')).siteBase().catch(() => '')} />
 
       <Card title="WhatsApp community (website)">
         <form action={saveCommunityAction} className="space-y-3">

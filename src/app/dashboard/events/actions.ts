@@ -358,3 +358,17 @@ export async function menuDayStatusAction(f: FormData) {
     fail(e, back);
   }
 }
+
+/** ChatGPT connector for events: make a new connection link (the old one stops working), or switch it off. */
+export async function chatgptConnectAction() {
+  const u = await requireUser('events.manage');
+  const { newConnector } = await import('@/services/chatgpt-events');
+  await newConnector(u.email);
+  done('New ChatGPT link made: copy it into ChatGPT (the old link stopped working)', SET + '#chatgpt');
+}
+export async function chatgptDisconnectAction() {
+  const u = await requireUser('events.manage');
+  const { removeConnector } = await import('@/services/chatgpt-events');
+  await removeConnector(u.email);
+  done('ChatGPT is disconnected', SET + '#chatgpt');
+}
