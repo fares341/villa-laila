@@ -1,5 +1,6 @@
 import type React from 'react';
 import { CollabCard } from './collab-card';
+import { InstapaySettings } from './instapay-settings';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
@@ -408,26 +409,17 @@ async function EventsList({ from, to, canEdit }: { from: string; to: string; can
 
 async function Settings({ wallets, bot, isOwner }: { wallets: Awaited<ReturnType<typeof getWallets>>; bot: Awaited<ReturnType<typeof getAdminBotConfig>>; isOwner: boolean }) {
   const wa = await getWhatsAppConfig();
+  const waiting = Number((await q<any>(`SELECT count(*)::int n FROM online_payments WHERE provider='instapay' AND status='submitted'`).catch(() => [{ n: 0 }]))[0]?.n ?? 0);
   const { communityLink } = await import('@/services/settings');
   const community = await communityLink();
   return (
     <div className="grid gap-5 xl:grid-cols-2">
-      <Card title="Payment accounts (shown to guests)">
+      <Card title="InstaPay · إنستاباي" className="xl:col-span-2">
         <form action={saveWalletsAction} className="space-y-5">
-          <fieldset className="space-y-3">
-            <legend className="mb-1 flex w-full items-center justify-between font-semibold text-cocoa-800">InstaPay
-              <label className="flex items-center gap-2 text-sm font-normal"><input type="checkbox" name="ipOn" defaultChecked={wallets.instapay.enabled} /> Offer on the website</label></legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div><Lbl htmlFor="ip-a">InstaPay address (IPA)</Lbl><input id="ip-a" name="ipAddress" dir="ltr" placeholder="villalayla@instapay" defaultValue={wallets.instapay.address} className={Input} /></div>
-              <div><Lbl htmlFor="ip-p">Or mobile number</Lbl><input id="ip-p" name="ipPhone" dir="ltr" placeholder="01xxxxxxxxx" defaultValue={wallets.instapay.phone} className={Input} /></div>
-              <div><Lbl htmlFor="ip-n">Account name</Lbl><input id="ip-n" name="ipName" defaultValue={wallets.instapay.name} className={Input} /></div>
-              <div><Lbl htmlFor="ip-l">Payment link (optional)</Lbl><input id="ip-l" name="ipLink" dir="ltr" placeholder="https://ipn.eg/S/…" defaultValue={wallets.instapay.link} className={Input} /></div>
-            </div>
-          </fieldset>
+          <InstapaySettings initial={wallets.instapay} waiting={waiting} />
           {/* Vodafone Cash is no longer offered (owner, Oct 2026). Its saved settings are kept as they are. */}
           <input type="hidden" name="vfOn" value="" />
-          <p className="text-xs text-slate-500">Guests who pick one of these see the account, send the money and upload the receipt with the booking. You approve it here or on Telegram; then the booking is confirmed.</p>
-          <button className={Btn}><Icon name="check" size={16} /> Save accounts</button>
+          <button className={Btn}><Icon name="check" size={16} /> Save InstaPay</button>
         </form>
       </Card>
 

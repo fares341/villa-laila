@@ -2,6 +2,8 @@ import { EventFormEnhancer } from './form-enhancer';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { deleteEventAction, cancelEventDayAction } from '../../actions';
 import { MealsEditor } from '../../../collabs/[id]/meal-slot';
+import { VideoCover } from '../../../collabs/[id]/video-cover';
+import { RegularVideo } from '../../../collabs/[id]/regular-video';
 import { menuChoices } from '@/services/weekly-menu';
 import { upcomingDates } from '@/lib/event-dates';
 import Link from 'next/link';
@@ -18,7 +20,7 @@ import { PartnersEditor } from './partners-editor';
 import { RichTextarea } from '@/components/rich-textarea';
 
 import { MapPicker } from './map-picker';
-import { ImageInput } from '@/components/image-input';
+import { ImageInput, UploadGuard } from '@/components/image-input';
 import { OptionsEditor } from './options-editor';
 
 export const dynamic = 'force-dynamic';
@@ -71,6 +73,46 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
               <div><Lbl htmlFor="e-sa">Short summary (Arabic) · نبذة قصيرة بالعربي</Lbl><input id="e-sa" name="summaryAr" dir="rtl" defaultValue={e.summary?.ar ?? ''} className={Input} /></div>
               <div className="sm:col-span-2"><Lbl htmlFor="e-de">Description (English) · تفاصيل الفعالية بالإنجليزي</Lbl><RichTextarea id="e-de" name="descriptionEn" defaultValue={e.description?.en ?? ''} placeholder="What the event is, what happens, what to bring…" /></div>
               <div className="sm:col-span-2"><Lbl htmlFor="e-da">Description (Arabic) · تفاصيل الفعالية بالعربي</Lbl><RichTextarea id="e-da" name="descriptionAr" dir="rtl" defaultValue={e.description?.ar ?? ''} placeholder="الإيفنت عن إيه، هيحصل فيه إيه، تجيب معاك إيه…" /></div>
+            </div>
+          </Card>
+
+          <Card title="Covers & videos · الكفرات والفيديوهات" className="border-2 border-cocoa-200">
+            <input type="hidden" name="covers_present" value="1" />
+            <div className="grid gap-5 md:grid-cols-2">
+              <div className="grid content-start gap-2">
+                <p className="text-sm font-semibold text-cocoa-800">Outside cover · الكفر من برا</p>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {e.image ? <img src={e.image} alt="" className="aspect-video w-full rounded-lg border border-cocoa-200 object-cover" /> : <span className="grid aspect-video w-full place-items-center rounded-lg bg-cocoa-50 text-xs text-slate-500">No outside cover yet</span>}
+                <ImageInput name="image" max={2400} className="block w-full text-sm" label="Upload image" />
+                <p className="text-xs text-slate-500">The photo on the event card (home page, events list, calendar) and in shared links (WhatsApp, Instagram, e-mails). Wide (16:9) looks best.</p>
+                <div><Lbl htmlFor="e-iu">Or image URL</Lbl><input id="e-iu" name="imageUrl" dir="ltr" defaultValue={e.has_upload ? '' : e.image ?? ''} className={Input} /></div>
+              </div>
+              <div className="grid content-start gap-2">
+                <p className="text-sm font-semibold text-cocoa-800">Inside cover · الكفر من جوا</p>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {e.inner_cover ? <img src={e.inner_cover} alt="" className="aspect-video w-full rounded-lg border border-cocoa-200 object-cover" /> : <span className="grid aspect-video w-full place-items-center rounded-lg bg-cocoa-50 px-3 text-center text-xs text-slate-500">No inside cover · the page uses its top photos, else the outside cover</span>}
+                <ImageInput name="innerCover" max={2400} className="block w-full text-sm" label="Upload inside cover" />
+                <p className="text-xs text-slate-500">The big photo at the top of the event page, behind the title.</p>
+                {e.inner_cover && <label className="flex items-center gap-2 text-sm text-red-700"><input type="checkbox" name="removeInnerCover" /> Remove</label>}
+              </div>
+              <div className="md:col-span-2"><VideoCover current={e.cover_video ?? null} /></div>
+              <div className="md:col-span-2 border-t border-cocoa-100 pt-4"><RegularVideo current={e.regular_video ?? null} /></div>
+              <div className="md:col-span-2 border-t border-cocoa-100 pt-4">
+                <p className="mb-2 text-sm font-semibold text-cocoa-800">Photos · صور من أجواء الفعالية</p>
+                {(e.photos ?? []).length > 0 && (
+                  <div className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                    {(e.photos as string[]).map((p) => (
+                      <label key={p} className="relative block overflow-hidden rounded-lg border border-cocoa-200">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p} alt="" className="aspect-square w-full object-cover" />
+                        <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-white/90 px-2 py-1 text-xs"><input type="checkbox" name="keepPhoto" value={p} defaultChecked /> keep</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <ImageInput name="photos" multiple className={Input} label="Add photos" />
+                <p className="mt-1 text-xs text-slate-500">Shown on the page as swipeable cards under the description. Untick «keep» to remove one. You can pick several at once.</p>
+              </div>
             </div>
           </Card>
 
@@ -262,13 +304,8 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
               <p className="text-xs text-slate-500">Accounts are set in <Link className="underline" href="/dashboard/events?tab=settings">Events → Payment accounts</Link>.</p>
             </div>
           </Card>
-          <Card title="Cover photo">
-            {e.image && <img src={e.image} alt="" className="mb-3 aspect-video w-full rounded-lg object-cover" />}
-            <ImageInput name="image" max={2400} className="block w-full text-sm" label="Upload image" />
-            <p className="mt-1 text-xs text-slate-500">JPG, PNG or WebP. Big phone photos are made lighter before saving. 16:9 looks best.</p>
-            <div className="mt-3"><Lbl htmlFor="e-iu">Or image URL</Lbl><input id="e-iu" name="imageUrl" dir="ltr" defaultValue={e.has_upload ? '' : e.image ?? ''} className={Input} /></div>
-          </Card>
           <button className={Btn + ' w-full py-3 text-base'}><Icon name="check" size={18} /> {isNew ? 'Create and publish' : 'Save changes'}</button>
+          <UploadGuard />
         </div>
       </form>
 

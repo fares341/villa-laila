@@ -18,7 +18,10 @@ const safeBack = (v: FormDataEntryValue | null) => { const s = String(v || ''); 
 export async function decideInstapayAction(formData: FormData) {
   const u = await requireUser('frontdesk.use');
   const id = String(formData.get('id'));
-  const ok = formData.get('decision') === 'verify';
+  // Which button was pressed: «verify» or «reject». Anything else changes nothing (never a silent reject).
+  const decision = formData.getAll('decision').map(String);
+  const ok = decision.includes('verify');
+  if (!ok && !decision.includes('reject')) fail(new Error('Press Approve or Reject again'), safeBack(formData.get('back')));
   let note = '';
   try {
     if (ok) { const r = await approveProofAdmin(id, u.email, u.id); note = r.b ? (r.wa.sent ? ' · confirmation sent to the guest on WhatsApp' : ' · send the guest the confirmation (WhatsApp button in the list)') : ''; }
@@ -68,9 +71,20 @@ const SET = '/dashboard/events?tab=settings';
 export async function saveWalletsAction(f: FormData) {
   await requireUser('events.manage');
   try {
+    // InstaPay as guests will see it: an address (name@instapay) and/or an Egyptian mobile number, the account name, an optional https link.
+    const address = S(f, 'ipAddress').replace(/\s+/g, '').toLowerCase();
+    const phone = S(f, 'ipPhone').replace(/[^\d+]/g, '').replace(/^\+?20(?=1)/, '0');
+    const link = S(f, 'ipLink');
+    const enabled = f.get('ipOn') === 'on';
+    if (address && !/^[a-z0-9._-]{2,40}@instapay$/.test(address)) throw new Error('The InstaPay address looks like name@instapay');
+    if (phone && !/^01[0125]\d{8}$/.test(phone)) throw new Error('The mobile number should be an Egyptian number like 01012345678');
+    if (link && !/^https:\/\/\S+$/i.test(link)) throw new Error('The payment link must start with https:// (from InstaPay → Share payment link)');
+    if (enabled && !address && !phone) throw new Error('To offer InstaPay, write the InstaPay address or the mobile number');
+    const cur = await getWallets();
     await saveWallets({
-      instapay: { address: S(f, 'ipAddress'), phone: S(f, 'ipPhone'), name: S(f, 'ipName'), link: S(f, 'ipLink'), enabled: f.get('ipOn') === 'on' },
-      vodafone_cash: { number: S(f, 'vfNumber'), name: S(f, 'vfName'), enabled: f.get('vfOn') === 'on' },
+      instapay: { address, phone, name: S(f, 'ipName').slice(0, 80), link, enabled },
+      // Vodafone Cash is no longer offered (owner, Oct 2026): its saved details are kept as they are.
+      vodafone_cash: { ...cur.vodafone_cash, enabled: false },
     });
   } catch (e) { fail(e, SET); }
   revalidatePath('/en'); revalidatePath('/ar');

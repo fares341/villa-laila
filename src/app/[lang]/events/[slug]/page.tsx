@@ -9,6 +9,7 @@ import { getPublicEvent, seatsLeft, tr, eventMedia, listPublicEvents, guestModeO
 import { guestPriceText } from '@/services/event-view';
 import { getWallets } from '@/services/wallets';
 import { toEmbed } from '@/content/videos';
+import { PhotoStrip } from '../../../c/[slug]/photo-strip';
 import { MealGallery } from './meal-gallery';
 import { HeroMedia } from './hero-media';
 import { whenLabel } from '@/services/event-view';
@@ -181,7 +182,8 @@ export default async function EventPage({ params, searchParams }: { params: Prom
       <main id="main" className="flex-1" style={ev.accent ? ({ '--color-gold': ev.accent, '--color-gold-hover': ev.accent, '--color-gold-light': `color-mix(in srgb, ${ev.accent} 55%, white)` } as React.CSSProperties) : undefined}>
         {hiddenPreview && <p className="evd-preview" role="status">{isAr ? 'معاينة: الفعالية دي مخفية من الموقع ومحدش يقدر يحجزها لحد ما تظهرها من الداشبورد' : 'Preview: this event is hidden from the website. Nobody can book it until you show it in the dashboard.'}</p>}
         <section className="evd-hero">
-          <HeroMedia video={heroVideo} photos={heroPhotos} cover={ev.image} />
+          {/* Top of the page: the video cover, else the inside cover, else the page's top photos, else the outside cover. */}
+          <HeroMedia video={ev.cover_video || heroVideo} photos={ev.inner_cover ? [ev.inner_cover] : heroPhotos} cover={ev.image} />
           <div className="wrap evd-hero-in">
             <a href={`/${lang}#events`} className="evd-back">{isAr ? '→ كل الفعاليات' : '← All events'}</a>
             <span className="kicker">{(ev.partners ?? []).length ? (isAr ? 'تعاون في فيلا ليلى' : 'A collaboration at Villa Layla') : isAr ? 'فعالية في فيلا ليلى' : 'At Villa Layla'}</span>
@@ -226,6 +228,23 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             <div className="evd-mapbox"><iframe src={`https://www.google.com/maps?q=${encodeURIComponent(mapQuery)}&z=16&output=embed`} title={isAr ? 'الخريطة' : 'Map'} loading="lazy" referrerPolicy="no-referrer-when-downgrade" /></div>
 
             <EventAbout isAr={isAr} text={tr(ev.description, lang) ?? ''} includes={ev.includes.map((x) => tr(x, lang)).filter(Boolean) as string[]} note={tr(ev.note, lang) ?? ''} />
+            {ev.regular_video && (() => {
+              // A video under the description: an upload, or a YouTube / Instagram link.
+              const emb = toEmbed(ev.regular_video);
+              return (
+                <div className="cb-video-block my-6 aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-md">
+                  {emb && emb.kind === 'iframe'
+                    ? <iframe src={emb.src} className="h-full w-full border-0" title={tr(ev.title, lang) ?? ''} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+                    : <video src={emb ? emb.src : ev.regular_video} controls playsInline preload="metadata" className="h-full w-full object-contain" />}
+                </div>
+              );
+            })()}
+            {(ev.photos ?? []).length > 0 && (
+              <section className="evd-photos" aria-labelledby="phH">
+                <h2 id="phH">{isAr ? 'من أجواء الفعالية' : 'Photos'}</h2>
+                <PhotoStrip photos={ev.photos!} ar={isAr} />
+              </section>
+            )}
 
             {stories.length > 0 && (
               <>

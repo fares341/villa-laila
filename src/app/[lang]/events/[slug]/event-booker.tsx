@@ -1,4 +1,6 @@
 'use client';
+
+import { InstapayCard } from '@/components/instapay-card';
 import { showPrice, type DisplayCurrency, type Fx } from '@/lib/display-currency';
 type PriceView = { cur: DisplayCurrency; fx: Fx };
 
@@ -582,7 +584,16 @@ export function EventBooker(props: {
         {(method === 'instapay' || method === 'vodafone_cash') && (
           <div className="evb-wallet">
             {deposit != null && deposit < total && <p className="evb-fine"><b>{ar ? 'عربون فقط' : 'Deposit only'}</b>: {show(deposit)} · {ar ? 'الباقي' : 'the rest'} {show(total - deposit)} {ar ? 'تدفعه في الفيلا' : 'is paid at the villa'}.</p>}
-            <p className="evb-fine">{ar ? `مفيش تحويل دلوقتي: بعد تأكيد الحجز هتتحول لواتساب الفيلا، والاستقبال هيرد عليك برقم ${method === 'instapay' ? 'InstaPay' : 'فودافون كاش'} والمبلغ.` : `Nothing to transfer now: after you confirm, you go to the villa’s WhatsApp and reception replies with the ${method === 'instapay' ? 'InstaPay' : 'Vodafone Cash'} details and the amount.`}</p>
+            {(() => {
+              // The booking waits for the money (visitor at a fixed price): the account, the amount and the receipt.
+              // Villa / community guests and free / pay-what-you-want bookings pay at the villa, so only the account is shown.
+              const awaits = !hotelGuest && !communityGuest && visitorMode === 'fixed' && total > 0;
+              const w = props.wallets?.instapay;
+              return (
+                <InstapayCard ar={ar} amount={fmt(deposit ?? (total + (pwyw ?? 0)), currency, ar)}
+                  address={w?.address ?? ''} phone={w?.phone ?? ''} name={w?.name ?? ''} link={w?.link ?? ''} upload={awaits} />
+              );
+            })()}
           </div>
         )}
       </fieldset>

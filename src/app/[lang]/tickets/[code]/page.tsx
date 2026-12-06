@@ -15,7 +15,8 @@ import { ogImages, eventShareImage } from '@/lib/og';
 import { siteBase } from '@/lib/base-url';
 import { currentUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
-import { retryEventPaymobAction, confirmAttendanceAction } from '../../events/actions';
+import { retryEventPaymobAction, confirmAttendanceAction, submitEventWalletAction } from '../../events/actions';
+import { InstapayCard } from '@/components/instapay-card';
 import { staffCheckInTicketAction } from '@/app/dashboard/events/actions';
 import { CopyButton } from '@/components/copy-button';
 import { bookingWhatsAppLink } from '@/services/event-admin';
@@ -86,7 +87,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
     sp.attend === 'ok' ? { cls: 'ok', text: L('Thanks for confirming. See you soon!', 'شكرًا على التأكيد. مستنيينك!') } :
     sp.payment === 'submitted' ? { cls: 'wait', text: L('Thanks! We received your receipt. We’ll check the transfer and confirm your booking on WhatsApp shortly.', 'شكرًا! وصلنا الإيصال. هنراجع التحويل ونأكد حجزك على واتساب قريبًا.') } :
     sp.payment === 'unavailable' ? { cls: 'bad', text: L('Card payment isn’t available right now. Pay with InstaPay or message us on WhatsApp.', 'الدفع بالبطاقة غير متاح الآن. ادفع بـ InstaPay أو راسلنا على واتساب.') } :
-    sp.error ? { cls: 'bad', text: sp.error === 'proof_required' ? L('Attach the screenshot of your InstaPay transfer.', 'ارفع صورة إيصال تحويل InstaPay.') : sp.error === 'instapay_input' ? L('Enter the sender name and the transfer reference.', 'اكتب اسم المحوِّل ورقم العملية.') : L('Something went wrong. Please try again.', 'حدث خطأ. حاول مرة أخرى.') } :
+    sp.error ? { cls: 'bad', text: sp.error === 'proof_required' ? L('Attach the screenshot of your InstaPay transfer.', 'ارفع صورة إيصال تحويل InstaPay.') : sp.error === 'instapay_input' ? L('Enter the sender name and the transfer reference.', 'اكتب اسم المحوِّل ورقم العملية.') : sp.error.includes('proof_too_big') ? L('The file is too big (5 MB max). Send a screenshot instead.', 'الملف كبير (أقصى حاجة 5 ميجا). ابعت سكرين شوت بدل كده.') : sp.error.includes('proof_type') ? L('Send a photo (JPG / PNG) or a PDF of the transfer.', 'ابعت صورة (JPG / PNG) أو PDF للتحويل.') : L('Something went wrong. Please try again.', 'حدث خطأ. حاول مرة أخرى.') } :
     null;
 
   return (
@@ -152,7 +153,20 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
                   </form>
                 )}
                 {/* InstaPay / Vodafone Cash: no receipt upload here; reception sends the number on WhatsApp. */}
-                {walletMethods.length > 0 && (
+                {walletMethods.includes('instapay') && (() => {
+                  // InstaPay: the account (the partner's when the event has one), the amount, and the receipt upload.
+                  const pi = ev.partner_instapay ?? {};
+                  const acct = pi.address || pi.phone ? { address: pi.address || '', phone: pi.phone || '', name: pi.name || '', link: pi.link || '' } : wallets.instapay;
+                  return (
+                    <form action={submitEventWalletAction} className="tk-pay-card tk-ipc">
+                      <input type="hidden" name="lang" value={lang} /><input type="hidden" name="code" value={b.ticket_code} />
+                      <input type="hidden" name="method" value="instapay" /><input type="hidden" name="payerName" value={b.full_name} />
+                      <InstapayCard ar={lang === 'ar'} amount={dueNow} address={acct.address} phone={acct.phone} name={acct.name} link={acct.link} upload uploadRequired />
+                      <button className="btn btn-book" type="submit">{L('Send the receipt', 'ابعت الإيصال')}</button>
+                    </form>
+                  );
+                })()}
+                {walletMethods.length > 0 && !walletMethods.includes('instapay') && (
                   <div className="tk-pay-card">
                     <h3>{walletMethods.map((m) => (m === 'instapay' ? 'InstaPay' : L('Vodafone Cash', 'فودافون كاش'))).join(' / ')}</h3>
                     <p>{L('Send us your booking on WhatsApp; reception replies with the number to transfer to and confirms your ticket.', 'ابعتلنا حجزك على واتساب، والاستقبال هيرد عليك بالرقم اللي تحوّل عليه ويأكد تذكرتك.')}</p>

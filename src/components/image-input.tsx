@@ -49,7 +49,7 @@ export function ImageInput({ name, multiple, max = 2000, id, className, label }:
 
 const mb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-async function shrink(f: File, max: number): Promise<File> {
+export async function shrink(f: File, max: number): Promise<File> {
   if (!/^image\/(jpeg|png|webp)$/.test(f.type) && !/\.(jpe?g|png|webp)$/i.test(f.name)) {
     if (/^image\/gif$/.test(f.type)) return f;
     if (/hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name)) throw new Error('heic');

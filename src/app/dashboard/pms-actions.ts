@@ -288,10 +288,23 @@ export async function eventSave(fd: FormData) {
       communityName: str(fd.get('communityName')), communityMode: str(fd.get('communityMode')), communityPrice: str(fd.get('communityPrice')), communityPct: str(fd.get('communityPct')),
       guestPct: str(fd.get('guestPct')), addressAr: str(fd.get('addressAr')), addressEn: str(fd.get('addressEn')), mapUrl: str(fd.get('mapUrl')), waGroup: str(fd.get('waGroup')),
     }, u.email);
+    const fileOf = async (v: FormDataEntryValue | null) => v && typeof v !== 'string' && (v as File).size ? { bytes: Buffer.from(await (v as File).arrayBuffer()), mime: (v as File).type || 'application/octet-stream', name: (v as File).name } : null;
+    // Covers & videos (inside cover, video cover, a video under the description, photo strip), like collab pages.
+    if (fd.get('covers_present')) {
+      const { setEventCovers } = await import('@/services/events');
+      const newPhotos = [];
+      for (const p of fd.getAll('photos')) { const x = await fileOf(p); if (x) newPhotos.push(x); }
+      await setEventCovers(savedId, {
+        innerCover: await fileOf(fd.get('innerCover')), removeInnerCover: fd.get('removeInnerCover') === 'on',
+        coverVideo: str(fd.get('coverVideo')), removeCoverVideo: fd.get('removeCoverVideo') === 'on',
+        regularVideo: str(fd.get('regularVideo')), removeRegularVideo: fd.get('removeRegularVideo') === 'on',
+        keepPhotos: fd.getAll('keepPhoto').map(String), newPhotos,
+      }, u.email);
+    }
     // Meals of the night (m{i}_… rows of the meals editor, same as collab pages).
     if (fd.get('meals_present')) {
       const { setEventMeals } = await import('@/services/events');
-      const fileOf = async (v: FormDataEntryValue | null) => v && typeof v !== 'string' && (v as File).size ? { bytes: Buffer.from(await (v as File).arrayBuffer()), mime: (v as File).type || 'application/octet-stream', name: (v as File).name } : null;
+      const fileOf2 = async (v: FormDataEntryValue | null) => v && typeof v !== 'string' && (v as File).size ? { bytes: Buffer.from(await (v as File).arrayBuffer()), mime: (v as File).type || 'application/octet-stream', name: (v as File).name } : null;
       const rows = [];
       for (let i = 0; i < 8; i++) {
         if (fd.get(`m${i}_present`) == null) continue;

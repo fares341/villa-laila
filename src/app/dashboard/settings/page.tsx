@@ -36,6 +36,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <div><Lbl htmlFor="cur">Currency code</Lbl><input id="cur" name="currency" defaultValue={cur} maxLength={5} className={Input} /></div>
             <div className="sm:col-span-2"><button className={Btn}>Save hostel details</button></div></form>
         </Card>
+        <Card title="InstaPay (payments from guests)">
+          <p className="text-sm text-slate-600">The InstaPay account guests transfer to, with a preview of what they see, is in <b>Events → Payment accounts &amp; bots</b>.</p>
+          <a href="/dashboard/events?tab=settings" className={BtnGhost + ' mt-3'}>Open InstaPay settings</a>
+        </Card>
         <Card title="Booking rules">
           <form action={saveBookingRulesAction} className="grid gap-3 sm:grid-cols-4">
             <div><Lbl htmlFor="hh">Hours a website/Telegram request holds beds</Lbl><input id="hh" name="holdHours" type="number" min={1} defaultValue={await num('pending_hold_hours')} className={Input} /></div>

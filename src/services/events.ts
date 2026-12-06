@@ -56,6 +56,8 @@ export type EventRow = Schedule & {
   signup_mode?: 'here' | 'link';
   signup_url?: string | null;
   accent?: string | null;
+  /** Inside cover (top of the page; image is the outside cover on cards and shared links), video cover, a video under the description, photo strip. */
+  inner_cover?: string | null; cover_video?: string | null; regular_video?: string | null; photos?: string[];
   /** Meals of the night (like collab pages): from the weekly menu or its own (photo, name, points, price). */
   meals?: { title: { ar?: string; en?: string }; points: { ar?: string; en?: string }; img: string | null; from?: string | null; price_cents?: number | null }[];
 };
@@ -109,7 +111,7 @@ export function liveMethods(ev: Pick<EventRow, 'pay_methods' | 'currency'>, w: W
   const egp = (ev.currency || 'EGP').toUpperCase() === 'EGP';
   // Vodafone Cash is no longer offered (owner, Oct 2026); old bookings paid that way still show as such.
   // Card (Paymob) only when EVENT_PAYMOB=1 (owner, Nov 2026: Paymob goes live later; until then pay at the villa).
-  const live = ev.pay_methods.filter((m) => (m === 'paymob' ? eventPaymobOn(ev.currency) : m === 'instapay' ? egp && w.instapay.enabled : m === 'cash'));
+  const live = ev.pay_methods.filter((m) => (m === 'paymob' ? eventPaymobOn(ev.currency) : m === 'instapay' ? egp && w.instapay.enabled && !!(w.instapay.address || w.instapay.phone) : m === 'cash'));
   // An event that only took the card still takes bookings: pay at the villa, reception confirms.
   return live.length ? live : ['cash'];
 }
@@ -165,7 +167,7 @@ export type EventQuestion = { id: string; label: { ar: string; en: string }; typ
 
 export const EVENT_COLS = `id, slug, title, summary, description, includes, image, price_cents, guest_price_cents, deposit_cents, dinner_cents, currency, start_time, end_time, recurrence, weekdays,
   once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily, partners,
-  price_mode, price_note, partner_instapay, questions, notify_emails, signup_mode, signup_url, accent, meals`;
+  price_mode, price_note, partner_instapay, questions, notify_emails, signup_mode, signup_url, accent, meals, inner_cover, cover_video, regular_video, photos`;
 
 const HELD = `(status IN ('paid','pending_verification','pay_on_site') OR (status='awaiting_payment' AND (hold_expires_at IS NULL OR hold_expires_at > now())))`;
 
@@ -661,4 +663,29 @@ export async function setEventMeals(eventId: string, rows: Parameters<typeof imp
   const meals = await buildMeals(rows);
   await q(`UPDATE events SET meals=$2, updated_at=now() WHERE id=$1`, [eventId, JSON.stringify(meals)]);
   await audit(actor, 'event.meals', 'event', eventId, { meals: meals.length });
+}
+
+/** Covers & videos of an event (the same as on collab pages). */
+export async function setEventCovers(eventId: string, v: {
+  innerCover?: { bytes: Buffer; mime: string; name: string } | null; removeInnerCover?: boolean;
+  coverVideo?: string; removeCoverVideo?: boolean; regularVideo?: string; removeRegularVideo?: boolean;
+  keepPhotos?: string[]; newPhotos?: { bytes: Buffer; mime: string; name: string }[];
+}, actor: string) {
+  const { savePhoto } = await import('./collabs');
+  const old = (await q<any>(`SELECT inner_cover, cover_video, regular_video, photos FROM events WHERE id=$1`, [eventId]))[0];
+  if (!old) throw new BookingError('NOT_FOUND');
+  const inner = v.innerCover ? await savePhoto(v.innerCover) : v.removeInnerCover ? null : old.inner_cover ?? null;
+  // Video cover: only our own uploaded videos (sent in pieces from the Covers card).
+  const vid = String(v.coverVideo ?? '').trim();
+  if (vid && !/^\/api\/media\/site\/[0-9a-f-]{36}\.[a-z0-9]{2,5}$/i.test(vid)) throw new BookingError('INVALID_INPUT', 'Upload the video cover again');
+  const coverVideo = v.removeCoverVideo ? null : vid || old.cover_video || null;
+  // A video under the description: our upload, or a YouTube / Instagram / video link.
+  const reg = String(v.regularVideo ?? '').trim().slice(0, 600);
+  if (reg && !/^(https:\/\/\S+|\/api\/media\/site\/\S+)$/i.test(reg)) throw new BookingError('INVALID_INPUT', 'The video link must start with https://');
+  const regular = v.removeRegularVideo ? null : reg || old.regular_video || null;
+  const was: string[] = old.photos ?? [];
+  const photos = (v.keepPhotos ?? was).filter((p) => was.includes(p));
+  for (const f of v.newPhotos ?? []) photos.push(await savePhoto(f));
+  await q(`UPDATE events SET inner_cover=$2, cover_video=$3, regular_video=$4, photos=$5, updated_at=now() WHERE id=$1`, [eventId, inner, coverVideo, regular, JSON.stringify(photos.slice(0, 20))]);
+  await audit(actor, 'event.covers', 'event', eventId, { inner: !!inner, coverVideo: !!coverVideo, regular: !!regular, photos: photos.length });
 }

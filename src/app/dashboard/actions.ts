@@ -140,8 +140,10 @@ export async function recordPaymentAction(f: FormData) {
   });
 }
 export async function verifyPaymentAction(f: FormData) {
-  const u = await requireUser('payment.verify'); const ok = S(f, 'decision') === 'verify';
-  return run(safeBack(back(f, '/dashboard/payments')), async () => { await verifyPayment(S(f, 'id'), ok, u.id, u.email); return ok ? 'Payment verified.' : 'Payment rejected.'; });
+  const u = await requireUser('payment.verify'); const d = f.getAll('decision').map(String); const ok = d.includes('verify');
+  return run(safeBack(back(f, '/dashboard/payments')), async () => {
+    // Never a silent reject: only an explicit «reject» rejects.
+    if (!ok && !d.includes('reject')) throw new Error('Press Approve or Reject again'); await verifyPayment(S(f, 'id'), ok, u.id, u.email); return ok ? 'Payment verified.' : 'Payment rejected.'; });
 }
 
 /* ───── extensions ───── */
@@ -168,8 +170,9 @@ export async function quickExtendAction(f: FormData) {
   redirect(`/dashboard/extensions?ok=${enc(msg)}${pay ? `&pay=${id}` : ''}`);
 }
 export async function decideExtensionAction(f: FormData) {
-  const u = await requireUser('extension.decide'); const dec = S(f, 'decision') === 'approve' ? 'approve' : 'reject';
+  const u = await requireUser('extension.decide'); const d = f.getAll('decision').map(String); const dec = d.includes('approve') ? 'approve' : 'reject';
   return run(safeBack(back(f, '/dashboard/extensions')), async () => {
+    if (dec === 'reject' && !d.includes('reject')) throw new Error('Press Approve or Reject again');
     const extRes = (await q<any>('SELECT reservation_id FROM extension_requests WHERE id=$1', [S(f, 'id')]))[0];
     const before = extRes ? await snapshotStay(extRes.reservation_id) : null;
     const r = await decideExtension(S(f, 'id'), dec, u.email, u.id);

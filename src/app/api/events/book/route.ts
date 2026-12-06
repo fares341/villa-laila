@@ -38,12 +38,18 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   try {
     let raw: Record<string, any> = {};
+    let proofFile: File | null = null;
     const contentType = req.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       raw = await req.json().catch(() => ({}));
     } else {
       const fd = await req.formData().catch(() => null);
-      if (fd) raw = Object.fromEntries(fd.entries());
+      if (fd) {
+        raw = Object.fromEntries(fd.entries());
+        const pf = fd.get('proof');
+        if (pf && typeof pf !== 'string' && pf.size) proofFile = pf;
+        delete raw.proof;
+      }
     }
 
     const ip = await clientIp();
@@ -95,7 +101,19 @@ export async function POST(req: NextRequest) {
       answers: (() => { try { const a = JSON.parse(typeof raw.answers === 'string' ? raw.answers.slice(0, 8000) : '{}'); return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; } catch { return {}; } })(),
     });
 
-    await notifyNewEventBooking(booking.id).catch((e) => console.error('[admin bot]', e));
+    // InstaPay: the transfer screenshot attached on the form goes to «Payments to check» (the booking waits for staff).
+    let proofSent = false;
+    if (proofFile && v.payMethod === 'instapay' && booking.status === 'awaiting_payment') {
+      try {
+        const { submitEventWalletProof } = await import('@/services/online-payments');
+        const { notifyWalletProof } = await import('@/services/admin-bot');
+        const id = await submitEventWalletProof(booking.ticket_code, 'instapay', v.fullName, '', { bytes: Buffer.from(await proofFile.arrayBuffer()), mime: proofFile.type || 'application/octet-stream' });
+        proofSent = true;
+        await notifyNewEventBooking(booking.id).catch((e) => console.error('[admin bot]', e));
+        await notifyWalletProof(id).catch((e) => console.error('[admin bot]', e));
+      } catch (e) { console.error('[event instapay proof]', (e as Error).message); }
+    }
+    if (!proofSent) await notifyNewEventBooking(booking.id).catch((e) => console.error('[admin bot]', e));
 
     let waUrl = await bookingWhatsAppLink(booking.id).catch(() => null);
     if (!waUrl) {
@@ -109,6 +127,7 @@ export async function POST(req: NextRequest) {
       ticketCode: booking.ticket_code,
       bookingId: booking.id,
       waUrl,
+      proofSent,
     });
   } catch (err: any) {
     // Booking rules (sold out, date gone, payment method not allowed…): tell the guest, never fake a booking.
