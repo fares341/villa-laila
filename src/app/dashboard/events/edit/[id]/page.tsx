@@ -121,17 +121,6 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
             <PartnersEditor initial={(e.partners ?? []) as any} />
           </Card>
 
-          <Card title="InstaPay of this event (optional) · إنستاباي الفعالية دي" className="border-2 border-violet-200">
-            <p className="mb-3 text-xs text-slate-500">Any InstaPay account for this event only: a partner’s, a teacher’s, another account of ours… Guests who pick InstaPay see it instead of Villa Layla’s main account (Events → Payment accounts). Empty = the main account.</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div><Lbl htmlFor="e-ipa">InstaPay address (name@instapay)</Lbl><input id="e-ipa" name="partnerInstapayAddress" dir="ltr" defaultValue={e.partner_instapay?.address ?? ''} placeholder="e.g. someone@instapay" className={Input} /></div>
-              <div><Lbl htmlFor="e-ipp">Or mobile number on InstaPay</Lbl><input id="e-ipp" name="partnerInstapayPhone" dir="ltr" inputMode="tel" defaultValue={e.partner_instapay?.phone ?? ''} placeholder="01xxxxxxxxx" className={Input} /></div>
-              <div><Lbl htmlFor="e-ipn">Account name (as guests see it in the app)</Lbl><input id="e-ipn" name="partnerInstapayName" defaultValue={e.partner_instapay?.name ?? ''} className={Input} /></div>
-              <div><Lbl htmlFor="e-ipl">Payment link (optional)</Lbl><input id="e-ipl" name="partnerInstapayLink" dir="ltr" defaultValue={e.partner_instapay?.link ?? ''} placeholder="https://ipn.eg/S/…" className={Input} /></div>
-            </div>
-            {(e.partner_instapay?.address || e.partner_instapay?.phone) ? <p className="mt-2 text-xs font-semibold text-violet-800">✓ This event uses its own InstaPay account. Empty the fields to go back to the main account.</p> : null}
-          </Card>
-
           <Card title="What’s included · السعر بيشمل" className="border-2 border-cocoa-200">
             <p className="mb-3 text-xs text-slate-500">One thing per line (e.g. Pool access · Towel · Welcome drink). Shown on the event page under «Your ticket includes» with a ✓. Leave Arabic empty to use the English.</p>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -293,16 +282,29 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
             </select>
             <p className="mt-1 text-xs text-slate-500">The menus are in <Link className="underline" href="/dashboard/events/menu">Events → Weekly menu</Link>.</p>
           </Card>
-          <Card title="Payment on the website">
-            <div className="space-y-2 text-sm">
-              <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="paymob" defaultChecked={(e.pay_methods ?? []).includes('paymob')} /> Paymob (card / wallet, ticket issued instantly)</label>
-              <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="instapay" defaultChecked={(e.pay_methods ?? []).includes('instapay')} /> InstaPay (receipt uploaded, you approve)</label>
-              <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="cash" defaultChecked={(e.pay_methods ?? []).includes('cash')} /> Pay cash at the villa</label>
-              <div className="pt-2"><Lbl htmlFor="e-dep">Deposit per ticket for InstaPay (EGP)</Lbl>
+          <Card title="Ticket price & Payment · طرق الدفع">
+            <div className="space-y-3 text-sm">
+              <p className="font-semibold text-slate-700">Payment methods shown to guests</p>
+              <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="cash" defaultChecked={(e.pay_methods ?? []).includes('cash')} /> <span><b>Pay cash at the villa / event</b> (كاش عند الحضور)</span></label>
+              <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="instapay" defaultChecked={(e.pay_methods ?? []).includes('instapay')} /> <span><b>InstaPay</b> (تحويل إنستاباي وإرفاق إيصال الدفع)</span></label>
+              <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="paymob" defaultChecked={(e.pay_methods ?? []).includes('paymob')} /> <span><b>Paymob</b> (card / wallet, ticket issued instantly)</span></label>
+              {process.env.EVENT_PAYMOB !== '1' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Paymob is switched off on the server for now (EVENT_PAYMOB), so guests don’t see it even when ticked.</p>}
+
+              <div className="space-y-3 rounded-xl border border-cocoa-200 bg-cocoa-50/70 p-3">
+                <p className="flex items-center gap-2 font-semibold text-cocoa-900">📱 InstaPay details for this event (بيانات إنستاباي للفعالية دي)</p>
+                <p className="text-xs text-slate-500">Any account for this event only: a partner (e.g. Solo Travel), a teacher, another account of ours… Guests who pick InstaPay transfer here. Empty = Villa Layla’s main account (<Link className="underline" href="/dashboard/events?tab=settings">Events → Payment accounts</Link>).</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div><Lbl htmlFor="e-ipa">InstaPay username / IPA (عنوان الدفع)</Lbl><input id="e-ipa" name="partnerInstapayAddress" dir="ltr" defaultValue={e.partner_instapay?.address ?? ''} placeholder="e.g. solotravel@instapay" className={Input} /></div>
+                  <div><Lbl htmlFor="e-ipn">Account holder name (اسم صاحب الحساب)</Lbl><input id="e-ipn" name="partnerInstapayName" defaultValue={e.partner_instapay?.name ?? ''} placeholder="e.g. Solo Travel / أحمد محمد" className={Input} /></div>
+                  <div><Lbl htmlFor="e-ipp">Phone number (رقم الموبايل)</Lbl><input id="e-ipp" name="partnerInstapayPhone" dir="ltr" inputMode="tel" defaultValue={e.partner_instapay?.phone ?? ''} placeholder="+20 1xx xxx xxxx" className={Input} /></div>
+                  <div><Lbl htmlFor="e-ipl">Direct InstaPay link (رابط الدفع إن وُجد)</Lbl><input id="e-ipl" name="partnerInstapayLink" dir="ltr" defaultValue={e.partner_instapay?.link ?? ''} placeholder="https://ipn.eg/..." className={Input} /></div>
+                </div>
+                {(e.partner_instapay?.address || e.partner_instapay?.phone) ? <p className="text-xs font-semibold text-emerald-800">✓ InstaPay for this event goes to {e.partner_instapay?.name || 'this account'}. Empty the fields to use the main account.</p> : null}
+              </div>
+
+              <div><Lbl htmlFor="e-dep">Deposit per ticket for InstaPay (EGP, optional)</Lbl>
                 <input id="e-dep" name="deposit" type="number" min={1} step="0.01" placeholder="Empty = pay the full price online" defaultValue={v(e.deposit_cents)} className={Input} />
-                <p className="mt-1 text-xs text-slate-500">The guest sends only the deposit online; the rest is taken at the villa on the POS (Events → Booked online).</p></div>
-              {process.env.EVENT_PAYMOB !== '1' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Paymob is switched off on the server for now (EVENT_PAYMOB), so guests don’t see it even when ticked; they pay by InstaPay or at the villa.</p>}
-              <p className="text-xs text-slate-500">Accounts are set in <Link className="underline" href="/dashboard/events?tab=settings">Events → Payment accounts</Link>.</p>
+                <p className="mt-1 text-xs text-slate-500">The guest sends only the deposit online; the rest is taken at the villa on the POS.</p></div>
             </div>
           </Card>
           <button className={Btn + ' w-full py-3 text-base'}><Icon name="check" size={18} /> {isNew ? 'Create and publish' : 'Save changes'}</button>
