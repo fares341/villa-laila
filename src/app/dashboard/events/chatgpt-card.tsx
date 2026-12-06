@@ -35,10 +35,11 @@ export async function ChatgptCard({ base }: { base: string }) {
           )}
         </div>
         <ol className="list-decimal space-y-2 rounded-xl bg-slate-50 p-4 ps-8 text-sm text-slate-700">
-          <li>ChatGPT on the web (Plus, Pro or Business): <b>Settings → Security and login</b> → turn on <b>Developer mode</b>. <span className="text-xs text-slate-500">(Older menus: Settings → Apps → Advanced settings.)</span></li>
-          <li>Open <a className="font-semibold underline" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">chatgpt.com/plugins</a> → <b>+</b> → <b>Create MCP App</b> <span className="text-xs text-slate-500">(older menus: Settings → Apps → Create app)</span>. Name: <i>Villa Layla Events</i>. Server URL: paste the link. Authentication: <b>No Authentication</b> → Create.</li>
-          <li>In a new chat press <b>+</b> → choose <b>Villa Layla Events</b> (under Developer mode), and ask, e.g.: «شوف الايفنتات عندنا» or «اعمل ايفنت جديد…».</li>
-          <li>ChatGPT asks before each change; press <b>Confirm</b>. When the event is ready say «انشره» and it goes on the website.</li>
+          <li>On a computer, open <a className="font-semibold underline" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">chatgpt.com/plugins</a> → <b>+</b> → <b>Add custom MCP server</b>.</li>
+          <li>Name: <i>Villa Layla Events</i>. Under <b>Connection</b> → <b>Server URL</b>: paste the link. Authentication: <b>No authentication</b>.</li>
+          <li>Read the warning → <b>I understand and want to continue</b> → <b>Create as a plugin</b>, then <b>Install</b> it.</li>
+          <li>In a chat type <b>@</b> and pick <b>Villa Layla Events</b>, then ask: «شوف الايفنتات عندنا» or «اعمل ايفنت جديد…». Press <b>Confirm</b> on each change; say «انشره» when it is ready.</li>
+          <li className="text-xs text-slate-500">No «Add custom MCP server»? Turn on Developer mode in chatgpt.com/settings/security, then try again.</li>
         </ol>
       </div>
     </Card>
