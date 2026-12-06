@@ -9,14 +9,24 @@ const t = (x: { ar?: string; en?: string } | undefined, ar: boolean) => (ar ? x?
  * The villa's two breakfasts (the same every day), side by side in the gold menu frame: each photo shown whole,
  * its name and a few points about it. Clicking either breakfast selects it in the booking form!
  */
-export function BreakfastPair({ ar, meals, priceLabel, guestPriceLabel, optionKeys = [], addonId = null }: {
+export function BreakfastPair({ ar, meals, priceLabel, guestPriceLabel, optionKeys = [], addonId = null, naByDate = {}, initialDate = null }: {
   ar: boolean; meals: DayMenu[]; priceLabel?: string | null; guestPriceLabel?: string | null;
   /** The booking choice behind each card. */
   optionKeys?: string[];
+  /** Date → choices not available that day (shown as an empty plate, can't be chosen). */
+  naByDate?: Record<string, string[]>;
+  initialDate?: string | null;
   /** Set when the breakfast is a same-day add-on of another event (e.g. Pool Day): a card adds it, a 2nd click removes it. */
   addonId?: string | null;
 }) {
   const isAddon = !!addonId;
+  const [day, setDay] = useState<string | null>(initialDate);
+  useEffect(() => {
+    const onDate = (e: any) => setDay(e.detail?.date ?? null);
+    window.addEventListener('vl:date-changed', onDate);
+    return () => window.removeEventListener('vl:date-changed', onDate);
+  }, []);
+  const offIdx = (i: number) => !!day && (naByDate[day] ?? []).includes(optionKeys[i]);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(isAddon ? null : 0);
 
   useEffect(() => {
@@ -34,6 +44,7 @@ export function BreakfastPair({ ar, meals, priceLabel, guestPriceLabel, optionKe
   }, [isAddon, addonId, optionKeys]);
 
   const selectMeal = (i: number) => {
+    if (offIdx(i)) return;
     if (isAddon) {
       const off = selectedIdx === i;
       setSelectedIdx(off ? null : i);
@@ -58,23 +69,28 @@ export function BreakfastPair({ ar, meals, priceLabel, guestPriceLabel, optionKe
           const title = t(m.title, ar);
           const pts = t(m.description, ar).split(/\n+/).map((x) => x.trim()).filter(Boolean).slice(0, 6);
           const dishes = m.dishes.map((x) => t(x, ar)).filter(Boolean);
-          const isSelected = selectedIdx === i;
+          const off = offIdx(i);
+          const isSelected = selectedIdx === i && !off;
+          // Not available on the chosen day: an empty plate in place of the meal, and it can't be chosen.
+          const img = off ? '/photos/empty-plate.jpg' : m.img;
           return (
             <figure
               key={i}
               onClick={() => selectMeal(i)}
-              className={`bfp-item transition ${isSelected ? 'bfp-selected ring-2 ring-amber-600 shadow-md' : 'hover:opacity-95'}`}
-              style={{ cursor: 'pointer' }}
-              title={ar ? `اختر ${title}` : `Select ${title}`}
+              aria-disabled={off || undefined}
+              className={`bfp-item transition ${off ? 'bfp-off' : isSelected ? 'bfp-selected ring-2 ring-amber-600 shadow-md' : 'hover:opacity-95'}`}
+              style={{ cursor: off ? 'not-allowed' : 'pointer' }}
+              title={off ? (ar ? 'مش متاح في اليوم ده' : 'Not available on this day') : ar ? `اختر ${title}` : `Select ${title}`}
             >
-              <div className="bfp-photo" style={m.img ? ({ ['--bg' as string]: `url("${m.img}")` } as React.CSSProperties) : undefined}>
-                {m.img ? <img src={m.img} alt={title} loading="lazy" decoding="async" /> : <span aria-hidden />}
+              <div className="bfp-photo" style={img ? ({ ['--bg' as string]: `url("${img}")` } as React.CSSProperties) : undefined}>
+                {img ? <img src={img} alt={off ? (ar ? 'طبق فاضي' : 'Empty plate') : title} loading="lazy" decoding="async" /> : <span aria-hidden />}
+                {off && <span className="bfp-na">{ar ? 'مش متاح في اليوم ده' : 'Not available on this day'}</span>}
               </div>
               <figcaption>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                   <h3>{title}</h3>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${isSelected ? 'bg-amber-600 text-white' : 'bg-cocoa-100 text-cocoa-700'}`}>
-                    {isSelected ? (ar ? (isAddon ? '✓ اتضاف' : '✓ محدد') : (isAddon ? '✓ Added' : '✓ Selected')) : (ar ? (isAddon ? '+ ضيف' : 'اختر') : (isAddon ? '+ Add' : 'Select'))}
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${off ? 'bg-slate-200 text-slate-600' : isSelected ? 'bg-amber-600 text-white' : 'bg-cocoa-100 text-cocoa-700'}`}>
+                    {off ? (ar ? 'مش متاح' : 'Not available') : isSelected ? (ar ? (isAddon ? '✓ اتضاف' : '✓ محدد') : (isAddon ? '✓ Added' : '✓ Selected')) : (ar ? (isAddon ? '+ ضيف' : 'اختر') : (isAddon ? '+ Add' : 'Select'))}
                   </span>
                 </div>
                 {pts.length > 0

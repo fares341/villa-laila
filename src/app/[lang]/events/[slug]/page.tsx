@@ -134,6 +134,11 @@ export default async function EventPage({ params, searchParams }: { params: Prom
     const opts = Object.fromEntries(bfEvent ? (ev.options ?? []).map((o, i) => [o.key, i < 2 ? dayStatus[dayKey(d, 'breakfast', i)] : undefined]).filter(([, v]) => v) : []);
     return [d, { ...(dn ? { dinner: dn } : {}), ...(Object.keys(opts).length ? { opts } : {}) }];
   }).filter(([, v]) => Object.keys(v as object).length));
+  // Breakfast cards: which of their choices are not available on each date (empty plate, can't be chosen).
+  const bfNa: Record<string, string[]> = Object.fromEntries(ev.dates.slice(0, 60).map((d) => [d, breakfastKeys.filter((k) => {
+    const slot = allOpts.findIndex((o) => o.key === k);
+    return slot >= 0 && slot < 2 && !!dayStatus[dayKey(d, 'breakfast', slot)];
+  })]).filter(([, v]) => (v as string[]).length));
   const dinnerDays = Object.fromEntries(ev.dates.slice(0, 60).map((d) => [d, dayStatus[dayKey(d, 'dinner')]]).filter(([, v]) => v));
   const hasMenu = Object.values(menu).some(Boolean);
   const errMsg = sp.error ? L(ERR[sp.error] ?? ERR[sp.error.split(':')[0]] ?? ERR.generic) : null;
@@ -156,8 +161,22 @@ export default async function EventPage({ params, searchParams }: { params: Prom
           <HeroMedia video={heroVideo} photos={heroPhotos} cover={ev.image} />
           <div className="wrap evd-hero-in">
             <a href={`/${lang}#events`} className="evd-back">{isAr ? '→ كل الفعاليات' : '← All events'}</a>
-            <span className="kicker">{isAr ? 'فعالية في فيلا ليلى' : 'At Villa Layla'}</span>
+            <span className="kicker">{(ev.partners ?? []).length ? (isAr ? 'تعاون في فيلا ليلى' : 'A collaboration at Villa Layla') : isAr ? 'فعالية في فيلا ليلى' : 'At Villa Layla'}</span>
             <h1>{tr(ev.title, lang)}</h1>
+            {(ev.partners ?? []).length > 0 && (
+              // A collab event: Villa Layla × its partners.
+              <div className="evd-partners" aria-label={isAr ? 'بالتعاون مع' : 'Made with'}>
+                <span className="evd-pt"><img src="/assets/logo-240.webp" alt="" /><b>Villa Layla</b></span>
+                {ev.partners!.map((p, i) => {
+                  const inner = <>{p.logo ? <img src={p.logo} alt="" /> : <i aria-hidden>{p.name.slice(0, 2)}</i>}<b>{p.name}</b></>;
+                  return (
+                    <span key={i} className="evd-pt-w"><span className="evd-x" aria-hidden>×</span>
+                      {p.link ? <a className="evd-pt" href={p.link} target="_blank" rel="noopener noreferrer">{inner}</a> : <span className="evd-pt">{inner}</span>}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
             <p>{tr(ev.summary, lang)}</p>
           </div>
         </section>
@@ -198,6 +217,8 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               ar={isAr}
               meals={breakfasts}
               optionKeys={breakfastKeys}
+              naByDate={bfNa}
+              initialDate={initialDate}
               addonId={bfAddonRow?.id ?? null}
               priceLabel={bfAddonRow ? showPrice(Number(bfAddonRow.price_cents), bfAddonRow.currency, view, lang) : showPrice(ev.price_cents, ev.currency, view, lang)}
               guestPriceLabel={(() => {
@@ -237,6 +258,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <EventBooker
                 hasBreakfastPair={breakfasts.length > 0 && !bfAddonRow}
                 pairAddonId={breakfasts.length > 0 && bfAddonRow ? bfAddonRow.id : null}
+                pairNa={bfAddonRow ? bfNa : {}}
                 mealDays={mealDays}
                 lang={lang}
                 slug={ev.slug}

@@ -2136,3 +2136,21 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 .eb-dimg .eb-dtag.sold { inset-inline-start: auto; inset-inline-end: 12px; background: #9C2F22; color: #fff; }
 .eb-dcard.sold { opacity: .75; }
 @media (max-width: 480px) { .eb-dlist.n2, .eb-dlist.n3 { grid-template-columns: minmax(0, 1fr); } .eb-dlist.n2 .eb-dimg, .eb-dlist.n3 .eb-dimg { aspect-ratio: 2 / 1; } }
+
+/* A meal not available on the chosen day: empty plate photo, muted, not clickable */
+.bfp-item.bfp-off { opacity: .72; }
+.bfp-item.bfp-off h3 { color: var(--color-text-secondary); }
+.bfp-photo { position: relative; }
+.bfp-na { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); white-space: nowrap; background: rgba(255,255,255,.95); color: #8C1D18; border: 1px solid rgba(140,29,24,.25); font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 999px; }
+.wk-cover.plate { background: #000; }
+
+/* Event page: a collab event shows Villa Layla × its partners under the title */
+.evd-partners { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 6px 0 14px; }
+.evd-pt-w { display: inline-flex; align-items: center; gap: 10px; }
+.evd-pt { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,.92); color: var(--color-primary-dark); border-radius: 999px; padding: 4px 14px 4px 4px; text-decoration: none; font-size: 14px; box-shadow: 0 6px 18px -10px rgba(0,0,0,.5); }
+[dir="rtl"] .evd-pt { padding: 4px 4px 4px 14px; }
+.evd-pt img, .evd-pt i { width: 34px; height: 34px; border-radius: 999px; object-fit: cover; background: #fff; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 12px; color: var(--color-primary-dark); border: 1px solid var(--color-border); }
+.evd-pt b { font-weight: 800; white-space: nowrap; }
+a.evd-pt:hover b { text-decoration: underline; }
+.evd-x { color: var(--color-gold-light, #E9C27E); font-weight: 800; font-size: 20px; line-height: 1; }
+.bfp-na { white-space: normal; text-align: center; max-width: calc(100% - 16px); line-height: 1.25; font-size: 12px; }

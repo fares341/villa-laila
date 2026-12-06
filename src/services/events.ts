@@ -43,6 +43,8 @@ export type EventRow = Schedule & {
   menu_kind?: 'dinner' | 'breakfast' | 'none' | null;
   /** Shown in «Daily Experiences» at the top of the events section (instead of on the calendar). */
   daily?: boolean;
+  /** Partners of a collab event (empty = a villa-only event). */
+  partners?: { name: string; logo: string | null; link: string | null }[];
 };
 export type GuestMode = 'pwyw' | 'fixed' | 'free' | 'percent' | 'none';
 export const guestModeOf = (e: Pick<EventRow, 'guest_mode' | 'guest_price_cents'> & { guest_discount_pct?: number | null }): GuestMode =>
@@ -146,7 +148,7 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
 
 /** Every column except the image bytes. */
 export const EVENT_COLS = `id, slug, title, summary, description, includes, image, price_cents, guest_price_cents, deposit_cents, dinner_cents, currency, start_time, end_time, recurrence, weekdays,
-  once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily`;
+  once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily, partners`;
 
 const HELD = `(status IN ('paid','pending_verification','pay_on_site') OR (status='awaiting_payment' AND (hold_expires_at IS NULL OR hold_expires_at > now())))`;
 
@@ -528,9 +530,9 @@ export async function deleteEvent(eventId: string, actor: string): Promise<strin
 
   // Check bookings
   const bookings = await q<any>(`SELECT id, status, total_cents FROM event_bookings WHERE event_id=$1`, [eventId]);
-  const activeBookings = bookings.filter((b: any) => ['paid', 'pay_on_site', 'confirmed', 'pending_verification'].includes(b.status));
-  if (activeBookings.length > 0) {
-    throw new BookingError('CONFLICT', `Cannot delete «${title}» because it has ${activeBookings.length} booking(s). You can hide it from the website instead.`);
+  // Everyone who booked stays on record (paid or not, cancelled or not), so an event with bookings is hidden, never deleted.
+  if (bookings.length > 0) {
+    throw new BookingError('CONFLICT', `Cannot delete «${title}» because ${bookings.length} people booked it (paid or not). Hide it from the website instead, so their bookings stay.`);
   }
 
   // If there are cancelled or expired holds without online payments, remove them
@@ -556,3 +558,15 @@ export async function deleteEvent(eventId: string, actor: string): Promise<strin
   return title;
 }
 
+
+/** Saves an event's partners (a collab event when there is at least one). Logos are already stored by the caller. */
+export async function setEventPartners(eventId: string, list: { name: string; logo?: string | null; link?: string | null }[], actor: string) {
+  const clean = list.slice(0, 8).map((p) => {
+    const name = String(p.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const raw = String(p.link ?? '').trim();
+    const link = !raw ? null : /^https?:\/\/\S+$/i.test(raw) ? raw.slice(0, 300) : `https://instagram.com/${raw.replace(/^@/, '').replace(/[^\w.]/g, '').slice(0, 60)}`;
+    return { name, logo: p.logo && /^\/[\w/.-]+$|^https:\/\//.test(p.logo) ? p.logo : null, link };
+  }).filter((p) => p.name);
+  await q(`UPDATE events SET partners=$2, updated_at=now() WHERE id=$1`, [eventId, JSON.stringify(clean)]);
+  await audit(actor, 'event.partners', 'event', eventId, { partners: clean.map((p) => p.name) });
+}

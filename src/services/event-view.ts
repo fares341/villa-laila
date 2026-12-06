@@ -46,8 +46,13 @@ export function toEventCard(e: PublicEvent, lang: string, view?: PriceView): Eve
     soldOut: !!e.soldOut,
     left: e.seatsLeftNext ?? null,
     guest: guestPriceText(e, lang, view),
+    // An event with partners is a collab event: «Collaboration» badge, partner names on the card.
+    ...((e.partners ?? []).length ? { partner: partnerList(e.partners!) } : {}),
   };
 }
+
+/** «A», «A & B», «A, B & C». */
+export const partnerList = (ps: { name: string }[]) => { const n = ps.map((p) => p.name).filter(Boolean); return n.length <= 1 ? n[0] ?? '' : `${n.slice(0, -1).join(', ')} & ${n[n.length - 1]}`; };
 
 /** Upcoming collab events as cards that look exactly like the villa's own events (they open the collab page). */
 export async function collabCards(lang: string): Promise<{ card: EventCard; date: string }[]> {

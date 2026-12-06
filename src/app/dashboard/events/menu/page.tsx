@@ -555,12 +555,12 @@ async function DayByDay({ start }: { start?: string }) {
     { meal: 'breakfast', slot: 0, label: 'Breakfast 1 · الفطار الأول', title: () => name(breakfast[0]) },
     { meal: 'breakfast', slot: 1, label: 'Breakfast 2 · الفطار التاني', title: () => name(breakfast[1]) },
   ];
-  const OPTS: [string, string][] = [['available', 'Available · متاحة'], ['unavailable', 'Not available · مش متاحة'], ['hidden', 'Hidden · مخفية']];
+  const OPTS: [string, string][] = [['available', 'Available · متاحة'], ['unavailable', 'Not available · مش متاحة']];
   const tone = (s: string) => (s === 'hidden' ? 'border-slate-400 bg-slate-100' : s === 'unavailable' ? 'border-amber-400 bg-amber-50' : 'border-cocoa-200 bg-white');
   return (
     <Card title="Meals day by day · الوجبات يوم بيوم">
       <p className="mb-3 text-sm text-slate-600">
-        <b>Hidden</b>: the meal isn’t shown on the website that day. <b>Not available</b>: it is shown with a «not available» badge and can’t be chosen or booked (dinner add-on or breakfast choice). Everything else stays as the weekly menu.
+        <b>Not available</b> · مش متاحة: on the website the meal shows an empty plate with «Not available» that day, and it can’t be chosen or booked (dinner add-on or breakfast choice). Everything else stays as the weekly menu.
       </p>
       <div className="mb-3 flex flex-wrap gap-2 text-sm">
         {from > today && <a className={BtnGhost} href={`/dashboard/events/menu?view=days&start=${addDays(from, -28) < today ? today : addDays(from, -28)}`}>← Earlier</a>}

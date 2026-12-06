@@ -20,7 +20,7 @@ export default async function CollabsPage({ searchParams }: { searchParams: Prom
   const today = new Date().toISOString().slice(0, 10);
   return (
     <>
-      <PageHeader title="Events" sub="Collab events: made with one or more partners. Each has its own page (our logo & theirs, photos, meals, ticket form), shows on the website’s events list with a «Collaboration» badge, and its tickets are in Bookings with the rest.">
+      <PageHeader title="Events" sub="New collab events are made like any event: New event → «+ Add partner». These are the collab pages made before (each with its own /c/… link and ticket form); they keep working and their tickets are in Bookings.">
         {canEdit && <Link href="/dashboard/events/new" className={Btn}><Icon name="plus" size={16} /> New event</Link>}
       </PageHeader>
       <SubTabs tabs={eventTabs(canEdit)} current="/dashboard/collabs" />

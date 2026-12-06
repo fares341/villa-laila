@@ -1,3 +1,4 @@
+import type React from 'react';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
@@ -36,8 +37,9 @@ export default async function EventsDashboard({ searchParams }: { searchParams: 
   const sp = await searchParams;
   const tab = sp.tab === 'events' ? 'events' : sp.tab === 'settings' ? 'settings' : 'bookings';
   const today = todayLocal();
-  const from = sp.from || today;
-  const to = sp.to || addDays(today, 13);
+  // Default: the last 7 days and the next 60, so recent bookings (paid or not) are never out of sight.
+  const from = sp.from || addDays(today, -7);
+  const to = sp.to || addDays(today, 60);
   const canVerify = can(user.role, 'frontdesk.use');
   const canEdit = can(user.role, 'events.manage');
   const isOwner = can(user.role, 'settings.manage');
@@ -187,38 +189,50 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
                   </details>
                 );
               })}
-              <ul className="grid gap-2">
+              {/* One card per booking, details listed top to bottom (paid or not, everyone who booked is here). */}
+              <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {[...rows].sort((x: any, y: any) => Number(['cancelled', 'expired'].includes(x.status)) - Number(['cancelled', 'expired'].includes(y.status))).map((b: any) => {
                   const [label, cls] = ST[b.status] ?? [b.status, 'bg-slate-100'];
                   const opt = b.option_key ? (b.options as any[]).find((o) => o.key === b.option_key)?.en : null;
                   const phone = normalizePhone(b.phone);
                   const open = !['cancelled', 'expired'].includes(b.status);
+                  const Row = ({ k, children }: { k: string; children: React.ReactNode }) => (
+                    <div className="grid grid-cols-[92px_1fr] gap-2 border-t border-slate-100 py-1.5 text-sm first:border-0"><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{k}</dt><dd className="min-w-0 break-words text-slate-900">{children}</dd></div>
+                  );
                   return (
-                    <li key={b.id} className={`flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border px-4 py-3 ${b.status === 'cancelled' ? 'border-slate-100 bg-slate-50 opacity-70' : b.status === 'expired' ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200'}`}>
-                      <div className="w-14 shrink-0 text-center"><b className="block text-sm tabular-nums text-cocoa-800">{b.start_time}</b><span className="text-[11px] text-slate-500">× {b.quantity}</span></div>
-                      <div className="min-w-[12rem] flex-1">
-                        <p className="font-semibold text-slate-900">{b.full_name}{b.is_hotel_guest && <span className="ms-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">Hotel guest {b.stay_reference}</span>}</p>
-                        <p className="text-xs text-slate-600">{tr(b.title, 'en')}{opt ? ` · ${opt}` : ''}{b.dinner ? ' · + dinner' : ''} · <Link className="font-mono underline" href={`/${b.language || 'en'}/tickets/${b.ticket_code}`}>{b.ticket_code}</Link></p>
-                        <p className="text-xs text-slate-500">{b.phone || b.email}</p>
-                        {b.addon_title && <p className="text-xs font-semibold text-sky-800">+ {tr(b.addon_title, 'en')}{b.addon_opt ? ` · ${b.addon_opt.en || b.addon_opt.ar}` : ''} the same day</p>}
-                        {Array.isArray(b.attendees) && b.attendees.length > 0 && (
-                          <details className="text-xs text-slate-600"><summary className="cursor-pointer">+ {b.attendees.length} more: names & phones</summary>
-                            <ul className="mt-1 space-y-0.5">{b.attendees.map((a: any, i: number) => <li key={i}>{i + 2}. {a.name} · <a className="underline" href={`tel:${a.phone}`} dir="ltr">{a.phone}</a></li>)}</ul></details>
-                        )}
+                    <li key={b.id} className={`flex flex-col rounded-2xl border bg-white p-4 shadow-sm ${b.status === 'cancelled' ? 'border-slate-200 bg-slate-50 opacity-70' : b.status === 'expired' ? 'border-amber-300 bg-amber-50/50' : 'border-slate-200'}`}>
+                      <div className="mb-2 flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-base font-bold leading-snug text-cocoa-800">{b.full_name}</p>
+                          {b.is_hotel_guest && <span className="mt-1 inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">Hotel guest {b.stay_reference}</span>}
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`}>{label}</span>
                       </div>
-                      <div className="text-end">
-                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>
-                        <p className="mt-1 text-sm font-semibold tabular-nums">{fmt(Number(b.total_cents), b.currency)}</p>
-                        {b.cancel_message && <p className="text-[11px] font-semibold text-red-700">{b.cancel_notified ? `Told: ${String(b.cancel_notified).replace('wa', 'WhatsApp').replace('email', 'e-mail').replace('+', ' + ')}` : 'Not told yet'}</p>}
-                        <p className="text-[11px] text-slate-500">{METHOD[b.pay_method] ?? b.pay_method}{b.checked_in_at ? ' · checked in' : b.attendance_confirmed_at ? ' · coming' : open && b.confirmed_at ? ' · confirmed' : ''}</p>
-                      </div>
-                      <div className="flex w-full flex-wrap justify-end gap-1.5 sm:w-auto">
+                      <dl className="mb-3">
+                        <Row k="Event">{tr(b.title, 'en')}{opt ? <span className="text-slate-600"> · {opt}</span> : null}</Row>
+                        <Row k="Time">{b.start_time}</Row>
+                        <Row k="People"><b>{b.quantity}</b>
+                          {Array.isArray(b.attendees) && b.attendees.length > 0 && (
+                            <details className="mt-1 text-xs text-slate-600"><summary className="cursor-pointer">{b.attendees.length} more: names & phones</summary>
+                              <ul className="mt-1 space-y-0.5">{b.attendees.map((a: any, i: number) => <li key={i}>{i + 2}. {a.name} · <a className="underline" href={`tel:${a.phone}`} dir="ltr">{a.phone}</a></li>)}</ul></details>
+                          )}</Row>
+                        {b.dinner && <Row k="Dinner">Yes</Row>}
+                        {b.addon_title && <Row k="Same day"><span className="font-semibold text-sky-800">{tr(b.addon_title, 'en')}{b.addon_opt ? ` · ${b.addon_opt.en || b.addon_opt.ar}` : ''}</span></Row>}
+                        <Row k="Phone">{b.phone ? <a className="underline" dir="ltr" href={phone ? `https://wa.me/${phone}` : `tel:${b.phone}`} target="_blank" rel="noopener">{b.phone}</a> : '—'}</Row>
+                        <Row k="E-mail">{b.email || '—'}</Row>
+                        <Row k="Ticket"><Link className="font-mono underline" href={`/${b.language || 'en'}/tickets/${b.ticket_code}`}>{b.ticket_code}</Link></Row>
+                        <Row k="Payment">{METHOD[b.pay_method] ?? b.pay_method}{b.checked_in_at ? ' · checked in' : b.attendance_confirmed_at ? ' · coming' : open && b.confirmed_at ? ' · confirmed' : ''}</Row>
+                        <Row k="Total"><b className="tabular-nums">{fmt(Number(b.total_cents), b.currency)}</b></Row>
+                        <Row k="Booked">{new Date(b.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Row>
+                        {b.cancel_message && <Row k="Cancel"><span className="text-xs font-semibold text-red-700">{b.cancel_notified ? `Told: ${String(b.cancel_notified).replace('wa', 'WhatsApp').replace('email', 'e-mail').replace('+', ' + ')}` : 'Not told yet'}</span></Row>}
+                      </dl>
+                      <div className="mt-auto flex flex-wrap gap-1.5">
                         {b.status === 'paid' && !b.checked_in_at && <form action={checkInEventAction}><input type="hidden" name="id" value={b.id} /><button className={Btn}>Check in</button></form>}
                         {['pay_on_site', 'awaiting_payment', 'expired'].includes(b.status) && <a href="/pos" target="_blank" rel="noopener" className={Btn} title="POS → Event ticket payment">Pay on POS</a>}
                         {open && !b.confirmed_at && b.status !== 'pending_verification' && <form action={confirmEventBookingAction}><input type="hidden" name="id" value={b.id} /><button className={BtnGhost} title="Tells the guest on WhatsApp the booking is confirmed">Confirm</button></form>}
                         {b.cancel_message && phone && !String(b.cancel_notified ?? '').includes('wa')
-                          ? <a className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700" href={`https://wa.me/${phone}?text=${encodeURIComponent(b.cancel_message)}`} target="_blank" rel="noopener" title="Opens WhatsApp with the cancellation message ready"><Icon name="message-square" size={16} /> Send cancellation</a>
-                          : phone && <a className={BtnGhost} href={`https://wa.me/${phone}`} target="_blank" rel="noopener" title="Open WhatsApp chat" aria-label="WhatsApp"><Icon name="message-square" size={16} /></a>}
+                          ? <a className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700" href={`https://wa.me/${phone}?text=${encodeURIComponent(b.cancel_message)}`} target="_blank" rel="noopener">Send cancel on WhatsApp</a>
+                          : phone && <a className={BtnGhost} href={`https://wa.me/${phone}`} target="_blank" rel="noopener" title="Open WhatsApp chat"><Icon name="message-square" size={16} /> WhatsApp</a>}
                         {open && !b.checked_in_at && <form action={cancelEventBookingAction}><input type="hidden" name="id" value={b.id} /><button className={BtnGhost + ' text-red-700'} title="The guest is told on WhatsApp">Cancel</button></form>}
                       </div>
                     </li>
@@ -235,15 +249,20 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
                       <Link className="ms-auto text-xs font-semibold underline" href={`/dashboard/collabs/${c.collab_id}#list`}>Open the collab list</Link>
                       <a className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-white px-2.5 py-0.5 text-xs font-semibold text-violet-900" href={`/api/dashboard/event-bookings-xlsx?collab=${c.collab_id}`}><Icon name="download" size={12} /> Excel</a>
                     </div>
-                    <ul className="grid gap-1.5">
+                    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                       {list.map((r: any) => (
-                        <li key={r.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-white px-3 py-2 text-sm ${r.status === 'going' ? '' : 'opacity-60'}`}>
-                          <span className="w-10 text-center text-xs text-slate-500">× {r.people}</span>
-                          <b className="min-w-[10rem] flex-1 text-slate-900">{r.full_name}</b>
-                          <a className="text-xs underline" dir="ltr" href={`https://wa.me/${normalizePhone(r.phone)}`} target="_blank" rel="noopener">{r.phone}</a>
-                          {r.email && <span className="text-xs text-slate-500">{r.email}</span>}
-                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.status !== 'going' ? 'bg-red-100 text-red-900' : r.pay_status === 'paid' ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-800'}`}>{r.status !== 'going' ? 'Cancelled' : r.pay_status === 'paid' ? 'Paid' : `Not paid yet${r.pay_method ? ` · ${r.pay_method}` : ''}`}</span>
-                          {r.checked_in_at && <span className="text-[11px] text-emerald-700">arrived</span>}
+                        <li key={r.id} className={`rounded-2xl border border-violet-100 bg-white p-4 text-sm shadow-sm ${r.status === 'going' ? '' : 'opacity-60'}`}>
+                          <div className="mb-2 flex items-start justify-between gap-2">
+                            <b className="text-base text-cocoa-800">{r.full_name}</b>
+                            <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${r.status !== 'going' ? 'bg-red-100 text-red-900' : r.pay_status === 'paid' ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-800'}`}>{r.status !== 'going' ? 'Cancelled' : r.pay_status === 'paid' ? 'Paid' : 'Not paid yet'}</span>
+                          </div>
+                          <dl className="grid grid-cols-[92px_1fr] gap-x-2 gap-y-1.5">
+                            <dt className="text-xs font-semibold uppercase text-slate-500">People</dt><dd><b>{r.people}</b></dd>
+                            <dt className="text-xs font-semibold uppercase text-slate-500">Phone</dt><dd><a className="underline" dir="ltr" href={`https://wa.me/${normalizePhone(r.phone)}`} target="_blank" rel="noopener">{r.phone}</a></dd>
+                            <dt className="text-xs font-semibold uppercase text-slate-500">E-mail</dt><dd className="break-words">{r.email || '—'}</dd>
+                            {r.total_cents != null && <><dt className="text-xs font-semibold uppercase text-slate-500">Total</dt><dd className="tabular-nums">EGP {(Number(r.total_cents) / 100).toLocaleString('en-US')}</dd></>}
+                            <dt className="text-xs font-semibold uppercase text-slate-500">Arrived</dt><dd>{r.checked_in_at ? 'Yes' : 'Not yet'}</dd>
+                          </dl>
                         </li>
                       ))}
                     </ul>

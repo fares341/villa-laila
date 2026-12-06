@@ -10,6 +10,7 @@ import { Icon } from '@/components/icons';
 import { EVENT_COLS, tr, hiddenReason, eventMedia } from '@/services/events';
 import { eventSave } from '../../../pms-actions';
 import { EventMediaManager } from '@/components/event-media-manager';
+import { PartnersEditor } from './partners-editor';
 import { RichTextarea } from '@/components/rich-textarea';
 
 import { MapPicker } from './map-picker';
@@ -62,6 +63,11 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
               <div className="sm:col-span-2"><Lbl htmlFor="e-de">Description (English) · تفاصيل الفعالية بالإنجليزي</Lbl><RichTextarea id="e-de" name="descriptionEn" defaultValue={e.description?.en ?? ''} placeholder="What the event is, what happens, what to bring…" /></div>
               <div className="sm:col-span-2"><Lbl htmlFor="e-da">Description (Arabic) · تفاصيل الفعالية بالعربي</Lbl><RichTextarea id="e-da" name="descriptionAr" dir="rtl" defaultValue={e.description?.ar ?? ''} placeholder="الإيفنت عن إيه، هيحصل فيه إيه، تجيب معاك إيه…" /></div>
             </div>
+          </Card>
+
+          <Card title="Partners · الشركاء (collab event)" className="border-2 border-violet-200">
+            <p className="mb-3 text-xs text-slate-500">A collab event is a normal event with partners. Their logos and names show next to ours on the event page, and the event gets a «Collaboration» badge on the website and in the calendar.</p>
+            <PartnersEditor initial={(e.partners ?? []) as any} />
           </Card>
 
           <Card title="What’s included · السعر بيشمل" className="border-2 border-cocoa-200">

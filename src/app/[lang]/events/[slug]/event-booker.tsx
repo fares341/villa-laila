@@ -61,9 +61,11 @@ export function EventBooker(props: {
   hasBreakfastPair?: boolean;
   /** The same-day breakfast event chosen with the picture cards above (its checkbox row is not shown). */
   pairAddonId?: string | null;
+  /** For that breakfast: its choices not available on each date. */
+  pairNa?: Record<string, string[]>;
 }) {
   const { mealDays = {} } = props;
-  const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [], hasBreakfastPair = false, pairAddonId = null } = props;
+  const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [], hasBreakfastPair = false, pairAddonId = null, pairNa = {} } = props;
   const show = (c: number) => (view ? showPrice(c, currency, view, lang) : fmt(c, currency, lang === 'ar'));
   const foreign = !!view && view.cur !== currency.toUpperCase();
   const ar = lang === 'ar';
@@ -87,6 +89,11 @@ export function EventBooker(props: {
     window.addEventListener('vl:choose-addon', onChoose);
     return () => window.removeEventListener('vl:choose-addon', onChoose);
   }, [pairAddonId]);
+  // Tell the breakfast cards which day is picked; drop a picked breakfast that is not available that day.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('vl:date-changed', { detail: { date } }));
+    if (pairAddonId && addonId === pairAddonId && date && (pairNa[date] ?? []).includes(addonOpt)) { setAddonId(''); setAddonOpt(''); }
+  }, [date]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (pairAddonId) window.dispatchEvent(new CustomEvent('vl:addon-changed', { detail: { id: pairAddonId, on: addonId === pairAddonId, key: addonOpt } }));
   }, [pairAddonId, addonId, addonOpt]);

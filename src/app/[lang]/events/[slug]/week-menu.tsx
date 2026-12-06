@@ -41,8 +41,10 @@ export function WeekMenuCard({ ar, menu, dates, initialDate, today, priceLabel, 
 
   return (
     <section className={`evmeal wk${hiddenDay ? ' off' : ''}`} aria-labelledby="evmealH" dir={ar ? 'rtl' : 'ltr'}>
-      <button type="button" className={`wk-cover${m.img && !hiddenDay ? '' : ' noimg'}`} onClick={() => setOpen(true)} aria-haspopup="dialog">
-        {m.img && !hiddenDay && <img className="evmeal-img" src={m.img} alt={title} loading="lazy" decoding="async" />}
+      <button type="button" className={`wk-cover${(m.img && !hiddenDay) || naDay ? '' : ' noimg'}${naDay ? ' plate' : ''}`} onClick={() => setOpen(true)} aria-haspopup="dialog">
+        {/* Not available that day: an empty plate in place of the meal. */}
+        {naDay ? <img className="evmeal-img" src="/photos/empty-plate.jpg" alt={ar ? 'طبق فاضي' : 'Empty plate'} loading="lazy" decoding="async" />
+          : m.img && !hiddenDay && <img className="evmeal-img" src={m.img} alt={title} loading="lazy" decoding="async" />}
         <span className="wk-badge">{kicker}</span>
         {naDay && <span className="wk-na">{ar ? 'مش متاحة اليوم ده' : 'Not available this day'}</span>}
         <span className="wk-cta">
@@ -51,8 +53,9 @@ export function WeekMenuCard({ ar, menu, dates, initialDate, today, priceLabel, 
         </span>
       </button>
       <div className="evmeal-body">
-        <h2 id="evmealH">{hiddenDay ? (ar ? 'مفيش وجبة معلنة لليوم ده' : 'No meal announced for this day') : title}</h2>
-        {!hiddenDay && <>
+        <h2 id="evmealH">{hiddenDay ? (ar ? 'مفيش وجبة معلنة لليوم ده' : 'No meal announced for this day') : naDay ? (ar ? 'الوجبة مش متاحة اليوم ده' : 'No meal on this day') : title}</h2>
+        {naDay && <p className="evmeal-desc">{ar ? 'اختار يوم تاني عشان تشوف وجبته.' : 'Pick another day to see its meal.'}</p>}
+        {!hiddenDay && !naDay && <>
         {pts.length > 0
           ? <ul className="evmeal-pts">{pts.map((x, i) => <li key={i}>{x}</li>)}</ul>
           : m.dishes.length > 0 && <p className="evmeal-desc">{m.dishes.map((x) => t(x, ar)).join(' · ')}</p>}
@@ -104,7 +107,7 @@ function WeekSheet({ ar, dates, mealOf, na, chosen, today, onClose }: {
             return (
               <li key={d.date}>
                 <button type="button" className={`wk-day ${d.date === chosen ? 'on' : ''} ${off ? 'na' : ''}`} disabled={full} onClick={() => pick(d.date)}>
-                  {d.meal!.img ? <img src={d.meal!.img} alt="" loading="lazy" decoding="async" /> : <span className="wk-noimg" aria-hidden />}
+                  {off ? <img src="/photos/empty-plate.jpg" alt="" loading="lazy" decoding="async" /> : d.meal!.img ? <img src={d.meal!.img} alt="" loading="lazy" decoding="async" /> : <span className="wk-noimg" aria-hidden />}
                   <span className="wk-txt">
                     <small>{d.date === today ? (ar ? 'النهارده' : 'Today') : d.label} · {d.sub}</small>
                     <b>{title}</b>

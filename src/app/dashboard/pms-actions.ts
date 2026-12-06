@@ -261,6 +261,23 @@ export async function eventSave(fd: FormData) {
       onceDate: str(fd.get('onceDate')) || null, endsOn: str(fd.get('endsOn')) || null, startTime: str(fd.get('startTime')), endTime: str(fd.get('endTime')),
       payMethods: fd.getAll('payMethods').map(String) as any, active: fd.get('activeSelect') ? fd.get('activeSelect') === '1' : fd.get('active') === 'on', image, imageUrl: str(fd.get('imageUrl')) || null,
     }, u.email);
+    // Partners (a collab event): rows partner_name_i / partner_link_i / partner_logo_i (new file) / partner_keep_i (old logo).
+    if (fd.get('partners_present')) {
+      const { savePhoto } = await import('@/services/collabs');
+      const { setEventPartners } = await import('@/services/events');
+      const n = Math.min(8, parseInt(str(fd.get('partners_count')) || '0', 10) || 0);
+      const list: { name: string; logo: string | null; link: string | null }[] = [];
+      for (let i = 0; i < n; i++) {
+        const name = str(fd.get(`partner_name_${i}`));
+        if (!name) continue;
+        const f = fd.get(`partner_logo_${i}`);
+        const logo = f && typeof f !== 'string' && (f as File).size
+          ? await savePhoto({ bytes: Buffer.from(await (f as File).arrayBuffer()), mime: (f as File).type, name: (f as File).name })
+          : str(fd.get(`partner_keep_${i}`)) || null;
+        list.push({ name, logo, link: str(fd.get(`partner_link_${i}`)) || null });
+      }
+      await setEventPartners(savedId, list, u.email);
+    }
     const { setEventDeposit, setEventDinner } = await import('@/services/events');
     await setEventDeposit(savedId, cents(fd.get('deposit')) ?? null, u.email);
     await setEventDinner(savedId, fd.get('dinnerOn') === 'on' ? (cents(fd.get('dinner')) ?? null) : null, u.email);
