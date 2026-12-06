@@ -119,16 +119,17 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
           <Card title="Partners · الشركاء (collab event)" className="border-2 border-violet-200">
             <p className="mb-3 text-xs text-slate-500">A collab event is a normal event with partners. Their logos and names show next to ours on the event page, and the event gets a «Collaboration» badge on the website and in the calendar.</p>
             <PartnersEditor initial={(e.partners ?? []) as any} />
-            <details className="mt-4 rounded-xl border border-violet-200 p-3" open={!!(e.partner_instapay?.address || e.partner_instapay?.phone)}>
-              <summary className="cursor-pointer text-sm font-semibold text-violet-900">📱 Partner InstaPay · إنستاباي الشريك (optional)</summary>
-              <p className="mt-1 text-xs text-slate-500">When the money goes to the partner (e.g. Solo Travel): guests who pick InstaPay see these details instead of Villa Layla’s. Empty = Villa Layla’s account.</p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div><Lbl htmlFor="e-ipa">InstaPay username / IPA</Lbl><input id="e-ipa" name="partnerInstapayAddress" dir="ltr" defaultValue={e.partner_instapay?.address ?? ''} placeholder="e.g. solotravel@instapay" className={Input} /></div>
-                <div><Lbl htmlFor="e-ipn">Account holder name</Lbl><input id="e-ipn" name="partnerInstapayName" defaultValue={e.partner_instapay?.name ?? ''} className={Input} /></div>
-                <div><Lbl htmlFor="e-ipp">Phone number</Lbl><input id="e-ipp" name="partnerInstapayPhone" dir="ltr" defaultValue={e.partner_instapay?.phone ?? ''} placeholder="+20 1xx xxx xxxx" className={Input} /></div>
-                <div><Lbl htmlFor="e-ipl">Direct InstaPay link (optional)</Lbl><input id="e-ipl" name="partnerInstapayLink" dir="ltr" defaultValue={e.partner_instapay?.link ?? ''} placeholder="https://ipn.eg/..." className={Input} /></div>
-              </div>
-            </details>
+          </Card>
+
+          <Card title="InstaPay of this event (optional) · إنستاباي الفعالية دي" className="border-2 border-violet-200">
+            <p className="mb-3 text-xs text-slate-500">Any InstaPay account for this event only: a partner’s, a teacher’s, another account of ours… Guests who pick InstaPay see it instead of Villa Layla’s main account (Events → Payment accounts). Empty = the main account.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Lbl htmlFor="e-ipa">InstaPay address (name@instapay)</Lbl><input id="e-ipa" name="partnerInstapayAddress" dir="ltr" defaultValue={e.partner_instapay?.address ?? ''} placeholder="e.g. someone@instapay" className={Input} /></div>
+              <div><Lbl htmlFor="e-ipp">Or mobile number on InstaPay</Lbl><input id="e-ipp" name="partnerInstapayPhone" dir="ltr" inputMode="tel" defaultValue={e.partner_instapay?.phone ?? ''} placeholder="01xxxxxxxxx" className={Input} /></div>
+              <div><Lbl htmlFor="e-ipn">Account name (as guests see it in the app)</Lbl><input id="e-ipn" name="partnerInstapayName" defaultValue={e.partner_instapay?.name ?? ''} className={Input} /></div>
+              <div><Lbl htmlFor="e-ipl">Payment link (optional)</Lbl><input id="e-ipl" name="partnerInstapayLink" dir="ltr" defaultValue={e.partner_instapay?.link ?? ''} placeholder="https://ipn.eg/S/…" className={Input} /></div>
+            </div>
+            {(e.partner_instapay?.address || e.partner_instapay?.phone) ? <p className="mt-2 text-xs font-semibold text-violet-800">✓ This event uses its own InstaPay account. Empty the fields to go back to the main account.</p> : null}
           </Card>
 
           <Card title="What’s included · السعر بيشمل" className="border-2 border-cocoa-200">

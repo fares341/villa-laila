@@ -627,7 +627,13 @@ export async function setEventCollabOptions(eventId: string, v: EventCollabInput
   const signupUrl = rawUrl ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`) : null;
   if (signupMode === 'link' && !signupUrl) throw new BookingError('INVALID_INPUT', 'Write the ticket link (for «On another link»)');
   const link = clean(v.instapayLink, 300);
-  const instapay = { address: clean(v.instapayAddress, 80), name: clean(v.instapayName, 80), phone: clean(v.instapayPhone, 30), link: /^https?:\/\//i.test(link) ? link : '' };
+  // This event's own InstaPay (any account, a partner's or not): same rules as the main account.
+  const ipAddr = clean(v.instapayAddress, 80).replace(/\s+/g, '').toLowerCase();
+  const ipPhone = clean(v.instapayPhone, 30).replace(/[^\d+]/g, '').replace(/^\+?20(?=1)/, '0');
+  if (ipAddr && !/^[a-z0-9._-]{2,40}@instapay$/.test(ipAddr)) throw new BookingError('INVALID_INPUT', 'The event InstaPay address looks like name@instapay');
+  if (ipPhone && !/^01[0125]\d{8}$/.test(ipPhone)) throw new BookingError('INVALID_INPUT', 'The event InstaPay number should be an Egyptian mobile like 01012345678');
+  if (link && !/^https:\/\/\S+$/i.test(link)) throw new BookingError('INVALID_INPUT', 'The event InstaPay link must start with https://');
+  const instapay = { address: ipAddr, name: clean(v.instapayName, 80), phone: ipPhone, link };
   const accent = /^#[0-9a-f]{6}$/i.test(v.accent || '') && v.accent!.toLowerCase() !== '#d29a45' ? v.accent!.toLowerCase() : null;
   await q(`UPDATE events SET price_mode=$2, price_note=$3, partner_instapay=$4, questions=$5, notify_emails=$6, signup_mode=$7, signup_url=$8, accent=$9,
       price_cents = CASE WHEN $2='free' THEN 0 ELSE price_cents END, updated_at=now() WHERE id=$1`,

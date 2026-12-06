@@ -36,7 +36,7 @@ export function InstapaySettings({ initial, waiting }: { initial: { address: str
           <li>The receipt comes to <a className="font-semibold underline" href="/dashboard/payments">Payments to check</a> and Telegram. Approve when the money is in the app: the ticket is confirmed and paid.</li>
         </ol>
         {waiting > 0 && <a href="/dashboard/payments" className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-3 py-2 text-sm font-semibold text-white">{waiting} receipt{waiting === 1 ? '' : 's'} waiting → check now</a>}
-        <p className="text-xs text-slate-500">An event can send InstaPay to a partner instead: event → Partners → «Partner InstaPay».</p>
+        <p className="text-xs text-slate-500">Any event can use another InstaPay account (a partner’s or any other): open the event → «InstaPay of this event».</p>
       </div>
       <div>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">What guests see</p>
