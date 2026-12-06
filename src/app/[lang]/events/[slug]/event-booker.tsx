@@ -199,6 +199,11 @@ export function EventBooker(props: {
         body: fd,
       });
       const data = await res.json().catch(() => null);
+      // Booked: straight to the ticket with its QR (download it, show it at the door). The WhatsApp button to the villa is on top there.
+      if (data?.ok && data?.ticketCode) {
+        window.location.href = `/${ar ? 'ar' : 'en'}/tickets/${encodeURIComponent(data.ticketCode)}?new=1`;
+        return;
+      }
       if (data?.ok && data?.waUrl) {
         window.location.href = data.waUrl;
         return;

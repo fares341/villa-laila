@@ -17,6 +17,7 @@ import { currentUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
 import { retryEventPaymobAction, confirmAttendanceAction, submitEventWalletAction } from '../../events/actions';
 import { InstapayCard } from '@/components/instapay-card';
+import { TicketDownload } from '@/components/ticket-download';
 import { staffCheckInTicketAction } from '@/app/dashboard/events/actions';
 import { CopyButton } from '@/components/copy-button';
 import { bookingWhatsAppLink } from '@/services/event-admin';
@@ -81,6 +82,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
   const st = STATUS[b.status] ?? { label: b.status, cls: 'wait' };
 
   const banner =
+    sp.new ? { cls: 'ok', text: L('Booked! This is your ticket with its QR: download it or keep this link. Show the QR at the door.', 'تم الحجز! دي تذكرتك بالكيو آر: حمّلها أو احتفظ باللينك، واعرض الكيو آر على الباب.') } :
     sp.payment === 'paid' ? { cls: 'ok', text: L('Payment received. Enjoy the event!', 'تم استلام الدفع. استمتع بالفعالية!') } :
     sp.payment === 'failed' ? { cls: 'bad', text: L('The payment didn’t go through. You can try again below.', 'لم تتم عملية الدفع. يمكنك المحاولة مرة أخرى بالأسفل.') } :
     sp.payment === 'pending' ? { cls: 'wait', text: L('Your payment is processing. This page updates once Paymob confirms it.', 'الدفع قيد المعالجة. ستتحدث الصفحة بعد تأكيد Paymob.') } :
@@ -118,12 +120,16 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
             <div className="tk-stub">
               <div className="tk-qr" dangerouslySetInnerHTML={{ __html: qr }} />
               <p className="tk-code" dir="ltr">{b.ticket_code}</p>
-              <p className="tk-hint">{valid ? L('Show this at the pool gate', 'اعرضها عند بوابة المسبح') : L('Activates after payment', 'تُفعّل بعد الدفع')}</p>
+              <p className="tk-hint">{valid ? L('Show this QR at the door', 'اعرض الكيو آر ده على الباب') : L('Activates after payment', 'تُفعّل بعد الدفع')}</p>
               {b.checked_in_at && <p className="tk-used">{L('Checked in', 'تم الدخول')}</p>}
             </div>
           </article>
 
           <div className="tk-actions">
+            {b.status !== 'cancelled' && b.status !== 'expired' && (
+              <TicketDownload ar={ar} qrSvg={qr} title={tr(ev.title, lang) ?? ''} when={dateLabel(b.event_date, lang, { weekday: 'long', day: 'numeric', month: 'long' })}
+                time={timeLabel(ev.start_time, lang)} name={b.full_name} people={String(b.quantity)} code={b.ticket_code} status={b.status} label={st.label} />
+            )}
             {villaWa && b.status !== 'cancelled' && <a className="btn btn-whatsapp" href={villaWa} target="_blank" rel="noopener noreferrer">{L('Send booking to the villa on WhatsApp', 'ابعت الحجز لواتساب الفيلا')}</a>}
             <CopyButton text={url} label={L('Copy ticket link', 'انسخ رابط التذكرة')} done={L('Link copied', 'تم نسخ الرابط')} />
             <a className="btn btn-line" href={`https://wa.me/?text=${encodeURIComponent(`${tr(ev.title, lang)} — ${url}`)}`} target="_blank" rel="noopener noreferrer">{L('Save to WhatsApp', 'احفظها على واتساب')}</a>
