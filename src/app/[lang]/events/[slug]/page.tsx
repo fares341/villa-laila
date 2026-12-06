@@ -1,4 +1,4 @@
-import type React from 'react';
+import React from 'react';
 import { notFound } from 'next/navigation';
 import { todayLocal } from '@/lib/dates';
 import { WeekMenuCard } from './week-menu';
@@ -181,27 +181,38 @@ export default async function EventPage({ params, searchParams }: { params: Prom
       <ClaudeHeader lang={lang} />
       <main id="main" className="flex-1" style={ev.accent ? ({ '--color-gold': ev.accent, '--color-gold-hover': ev.accent, '--color-gold-light': `color-mix(in srgb, ${ev.accent} 55%, white)` } as React.CSSProperties) : undefined}>
         {hiddenPreview && <p className="evd-preview" role="status">{isAr ? 'معاينة: الفعالية دي مخفية من الموقع ومحدش يقدر يحجزها لحد ما تظهرها من الداشبورد' : 'Preview: this event is hidden from the website. Nobody can book it until you show it in the dashboard.'}</p>}
-        <section className="evd-hero">
+        <section className={`evd-hero${(ev.partners ?? []).length ? ' cbx-hero' : ''}`}>
           {/* Top of the page: the video cover, else the inside cover, else the page's top photos, else the outside cover. */}
           <HeroMedia video={ev.cover_video || heroVideo} photos={ev.inner_cover ? [ev.inner_cover] : heroPhotos} cover={ev.image} />
           <div className="wrap evd-hero-in">
             <a href={`/${lang}#events`} className="evd-back">{isAr ? '→ كل الفعاليات' : '← All events'}</a>
-            <span className="kicker">{(ev.partners ?? []).length ? (isAr ? 'تعاون في فيلا ليلى' : 'A collaboration at Villa Layla') : isAr ? 'فعالية في فيلا ليلى' : 'At Villa Layla'}</span>
-            <h1>{tr(ev.title, lang)}</h1>
+            {!(ev.partners ?? []).length && <span className="kicker">{isAr ? 'فعالية في فيلا ليلى' : 'At Villa Layla'}</span>}
             {(ev.partners ?? []).length > 0 && (
-              // A collab event: Villa Layla × its partners.
-              <div className="evd-partners" aria-label={isAr ? 'بالتعاون مع' : 'Made with'}>
-                <span className="evd-pt"><img src="/assets/logo-240.webp" alt="" /><b>Villa Layla</b></span>
+              // An event with partners: the collab header. Each logo with its name under it, both open that side's Instagram.
+              <div className={`cbx-logos ${ev.partners!.length > 1 ? 'many' : ''}`} aria-label={isAr ? 'بالتعاون مع' : 'Made with'}>
+                <a className="cbx-brand" href="https://instagram.com/villalaylacairo" target="_blank" rel="noopener noreferrer" aria-label="Villa Layla — Instagram">
+                  <span className="cbx-logo"><img src="/assets/logo-240.webp" alt="" /><i className="cbx-ig" aria-hidden /></span>
+                  <span className="cbx-name">Villa Layla</span>
+                </a>
                 {ev.partners!.map((p, i) => {
-                  const inner = <>{p.logo ? <img src={p.logo} alt="" /> : <i aria-hidden>{p.name.slice(0, 2)}</i>}<b>{p.name}</b></>;
+                  const inner = (
+                    <>
+                      <span className="cbx-logo">{p.logo ? <img src={p.logo} alt="" /> : <b>{p.name.slice(0, 2)}</b>}{p.link && <i className="cbx-ig" aria-hidden />}</span>
+                      <span className="cbx-name">{p.name}</span>
+                    </>
+                  );
                   return (
-                    <span key={i} className="evd-pt-w"><span className="evd-x" aria-hidden>×</span>
-                      {p.link ? <a className="evd-pt" href={p.link} target="_blank" rel="noopener noreferrer">{inner}</a> : <span className="evd-pt">{inner}</span>}
-                    </span>
+                    <React.Fragment key={i}>
+                      <span className="cbx-amp" aria-hidden>&amp;</span>
+                      {p.link
+                        ? <a className="cbx-brand" href={p.link} target="_blank" rel="noopener noreferrer" aria-label={`${p.name} — Instagram`}>{inner}</a>
+                        : <div className="cbx-brand">{inner}</div>}
+                    </React.Fragment>
                   );
                 })}
               </div>
             )}
+            <h1>{tr(ev.title, lang)}</h1>
             <p>{tr(ev.summary, lang)}</p>
           </div>
         </section>
