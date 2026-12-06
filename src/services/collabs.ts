@@ -222,6 +222,9 @@ export async function saveCollab(v: CollabInput, actor: string): Promise<string>
 }
 
 export async function deleteCollab(id: string, actor: string) {
+  // Everyone who signed up stays on record (cancelled too): a page with tickets is switched off, never deleted.
+  const n = Number((await q<any>(`SELECT count(*)::int n FROM collab_rsvps WHERE collab_id=$1`, [id]))[0]?.n ?? 0);
+  if (n > 0) throw new BookingError('CONFLICT', `Cannot delete: ${n} sign-up(s) are on this page (cancelled ones too). Untick «Page is live» to hide it, so their tickets stay.`);
   await q(`DELETE FROM collabs WHERE id=$1`, [id]);
   await audit(actor, 'collab.delete', 'collab', id, {});
 }

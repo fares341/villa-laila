@@ -1,3 +1,4 @@
+import type React from 'react';
 import { notFound } from 'next/navigation';
 import { todayLocal } from '@/lib/dates';
 import { WeekMenuCard } from './week-menu';
@@ -23,6 +24,8 @@ import { communityLink } from '@/services/settings';
 import { WaGroup } from '@/components/wa-group';
 import { ogImages, eventShareImage } from '@/lib/og';
 import { visibleOptions } from '@/services/events';
+import { currentUser } from '@/lib/auth';
+import { can } from '@/lib/permissions';
 import { toEventCard } from '@/services/event-view';
 import { EventsSection } from '@/components/events-section';
 
@@ -60,11 +63,20 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   const { lang, slug } = await params;
   if (!isSiteLang(lang)) notFound();
   const sp = await searchParams;
-  const ev = await getPublicEvent(slug);
+  // ?preview=1: staff can see an event that is hidden from the website (booking stays off until it is shown).
+  const staff = sp.preview ? await currentUser() : null;
+  const preview = !!staff && can(staff.role, 'events.manage');
+  const ev = await getPublicEvent(slug, preview);
   if (!ev) notFound();
   const isAr = lang === 'ar';
   const groupLink = ev.whatsapp_group || (await communityLink());
   const view = await visitorPriceView();
+  const hiddenPreview = preview && !ev.active;
+  const vMode = ev.price_mode === 'free' || ev.price_mode === 'pwyw' ? ev.price_mode : 'fixed';
+  const visitorPrice = (cents: number) => vMode === 'free' ? (isAr ? 'مجانًا' : 'Free') : vMode === 'pwyw' ? (isAr ? 'ادفع اللي تحبه' : 'Pay what you want') : showPrice(cents, ev.currency, view, lang);
+  const priceNote = (isAr ? ev.price_note?.ar || ev.price_note?.en : ev.price_note?.en || ev.price_note?.ar) || '';
+  const ticketLink = ev.signup_mode === 'link' && ev.signup_url ? ev.signup_url : null;
+  const pi = ev.partner_instapay ?? {};
   const L = (o: { en: string; ar: string }) => (isAr ? o.ar : o.en);
   const [left, media, wallets] = await Promise.all([seatsLeft(ev), eventMedia(ev.id), getWallets()]);
   const meals = media.filter((m) => m.kind === 'meal');
@@ -156,7 +168,8 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   return (
     <div className="vl-page min-h-screen flex flex-col">
       <ClaudeHeader lang={lang} />
-      <main id="main" className="flex-1">
+      <main id="main" className="flex-1" style={ev.accent ? ({ '--color-gold': ev.accent, '--color-gold-hover': ev.accent, '--color-gold-light': `color-mix(in srgb, ${ev.accent} 55%, white)` } as React.CSSProperties) : undefined}>
+        {hiddenPreview && <p className="evd-preview" role="status">{isAr ? 'معاينة: الفعالية دي مخفية من الموقع ومحدش يقدر يحجزها لحد ما تظهرها من الداشبورد' : 'Preview: this event is hidden from the website. Nobody can book it until you show it in the dashboard.'}</p>}
         <section className="evd-hero">
           <HeroMedia video={heroVideo} photos={heroPhotos} cover={ev.image} />
           <div className="wrap evd-hero-in">
@@ -187,8 +200,9 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <div><dt>{isAr ? 'المواعيد' : 'When'}</dt><dd>{schedule}</dd></div>
               <div><dt>{isAr ? 'الوقت' : 'Time'}</dt><dd dir="ltr">{time}</dd></div>
               <div className="evd-price"><dt>{isAr ? 'السعر' : 'Price'}</dt><dd>
-                <span className="evd-pr-row"><b dir="ltr">{showPrice(ev.price_cents, ev.currency, view, lang)}</b> <small>{guestNote ? (isAr ? '/ للزوار من بره' : '/ visitors') : isAr ? '/ للشخص' : '/ person'}</small></span>
+                <span className="evd-pr-row"><b dir="ltr">{visitorPrice(ev.price_cents)}</b> <small>{guestNote ? (isAr ? '/ للزوار من بره' : '/ visitors') : vMode !== 'fixed' ? '' : isAr ? '/ للشخص' : '/ person'}</small></span>
                 {guestNote && <span className="evd-pr-row evd-pr-guest"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 10.5 12 3l9 7.5V21H3z" /><path d="M9 21v-6h6v6" /></svg>{isAr ? 'نزلاء فيلا ليلى: ' : 'Villa Layla guests: '}<b>{guestNote}</b></span>}
+                {priceNote && <span className="evd-pr-row evd-pr-note">{priceNote}</span>}
               </dd></div>
               <div className="evd-where-row"><dt>{isAr ? 'المكان' : 'Where'}</dt><dd className="evd-where">
                 <span>{address}</span>
@@ -238,7 +252,15 @@ export default async function EventPage({ params, searchParams }: { params: Prom
           <aside className="evd-book" id="book" aria-labelledby="bookH">
             <h2 id="bookH">{isAr ? 'احجز تذكرتك' : 'Book your ticket'}</h2>
             {errMsg && <p role="alert" className="form-msg">{errMsg}</p>}
-            {dates.length === 0 ? (
+            {hiddenPreview ? (
+              <div className="evd-off"><p><b>{isAr ? 'معاينة' : 'Preview'}</b> · {isAr ? 'فورم الحجز بيظهر هنا لما الفعالية تبقى ظاهرة على الموقع.' : 'The booking form shows here once the event is shown on the website.'}</p></div>
+            ) : ticketLink ? (
+              // Tickets are taken on another site (the partner's form or ticket page).
+              <div className="evd-off evd-link">
+                <p><b>{isAr ? 'التذاكر من اللينك ده' : 'Tickets are on this link'}</b></p>
+                <a className="btn btn-book" href={ticketLink} target="_blank" rel="noopener noreferrer">{isAr ? 'احجز تذكرتك' : 'Get tickets'}</a>
+              </div>
+            ) : dates.length === 0 ? (
               // The event's dates are over (a one-off that already happened): no form with nothing to pick.
               <div className="evd-off">
                 <p><b>{isAr ? 'مفيش مواعيد جاية دلوقتي' : 'No upcoming dates right now'}</b> · {isAr ? 'الفعالية دي خلصت. تابعنا أو اسألنا على واتساب عن الموعد الجاي.' : 'This event has taken place. Follow us or ask on WhatsApp about the next one.'}</p>
@@ -256,6 +278,8 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               </div>
             ) : (
               <EventBooker
+                questions={(ev.questions ?? []).map((qn) => ({ id: qn.id, label: isAr ? qn.label.ar || qn.label.en : qn.label.en || qn.label.ar, type: qn.type, required: qn.required, options: qn.options.map((o) => ({ value: o.en || o.ar, label: isAr ? o.ar || o.en : o.en || o.ar })) }))}
+                visitorMode={vMode}
                 hasBreakfastPair={breakfasts.length > 0 && !bfAddonRow}
                 pairAddonId={breakfasts.length > 0 && bfAddonRow ? bfAddonRow.id : null}
                 pairNa={bfAddonRow ? bfNa : {}}
@@ -281,7 +305,10 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                 addons={addons}
                 methods={ev.methods}
                 wallets={{
-                  instapay: { address: wallets.instapay.address, phone: wallets.instapay.phone, name: wallets.instapay.name, link: wallets.instapay.link },
+                  // InstaPay goes to the partner when the event has their details.
+                  instapay: pi.address || pi.phone
+                    ? { address: pi.address || '', phone: pi.phone || '', name: pi.name || '', link: pi.link || '' }
+                    : { address: wallets.instapay.address, phone: wallets.instapay.phone, name: wallets.instapay.name, link: wallets.instapay.link },
                   vodafone_cash: { number: wallets.vodafone_cash.number, name: wallets.vodafone_cash.name },
                 }}
               />

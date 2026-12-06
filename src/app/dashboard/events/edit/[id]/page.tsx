@@ -8,7 +8,8 @@ import { q } from '@/lib/db';
 import { PageHeader, Card, Flash, fmt, Btn, BtnGhost, Input, Lbl } from '@/components/dash';
 import { Icon } from '@/components/icons';
 import { EVENT_COLS, tr, hiddenReason, eventMedia } from '@/services/events';
-import { eventSave } from '../../../pms-actions';
+import { eventSave, eventCloneAction } from '../../../pms-actions';
+import { QuestionsEditor } from '../../../collabs/[id]/questions-editor';
 import { EventMediaManager } from '@/components/event-media-manager';
 import { PartnersEditor } from './partners-editor';
 import { RichTextarea } from '@/components/rich-textarea';
@@ -39,13 +40,14 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
     <>
       <PageHeader title={isNew ? (e.kind === 'day_use' ? 'New day-use package' : 'New event') : tr(e.title, 'en')} sub="Saving publishes it on the website right away (if active). Bookings stop automatically when capacity is reached.">
         <Link href="/dashboard/events" className={BtnGhost}><Icon name="chevron-left" size={16} /> Events</Link>
-        {!isNew && e.active && <a href={`/en/events/${e.slug}`} target="_blank" rel="noopener" className={BtnGhost}><Icon name="external-link" size={16} /> View on website</a>}
+        {!isNew && <a href={`/ar/events/${e.slug}${e.active ? '' : '?preview=1'}`} target="_blank" rel="noopener" className={Btn}><Icon name="external-link" size={16} /> {e.active ? 'View page · شوف الصفحة' : 'Preview (hidden) · معاينة'}</a>}
       </PageHeader>
       <Flash sp={sp} />
       <EventFormEnhancer eventId={id} isNew={isNew} />
       {why && <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950"><b>Not on the website right now:</b> {why}.</p>}
       <form action={eventSave} className="grid gap-5 xl:grid-cols-3">
         {!isNew && <input type="hidden" name="id" value={e.id} />}
+        <input type="hidden" name="co_present" value="1" />
         <div className="space-y-5 xl:col-span-2">
           <Card title="Details · تفاصيل الفعالية">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -68,6 +70,16 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
           <Card title="Partners · الشركاء (collab event)" className="border-2 border-violet-200">
             <p className="mb-3 text-xs text-slate-500">A collab event is a normal event with partners. Their logos and names show next to ours on the event page, and the event gets a «Collaboration» badge on the website and in the calendar.</p>
             <PartnersEditor initial={(e.partners ?? []) as any} />
+            <details className="mt-4 rounded-xl border border-violet-200 p-3" open={!!(e.partner_instapay?.address || e.partner_instapay?.phone)}>
+              <summary className="cursor-pointer text-sm font-semibold text-violet-900">📱 Partner InstaPay · إنستاباي الشريك (optional)</summary>
+              <p className="mt-1 text-xs text-slate-500">When the money goes to the partner (e.g. Solo Travel): guests who pick InstaPay see these details instead of Villa Layla’s. Empty = Villa Layla’s account.</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div><Lbl htmlFor="e-ipa">InstaPay username / IPA</Lbl><input id="e-ipa" name="partnerInstapayAddress" dir="ltr" defaultValue={e.partner_instapay?.address ?? ''} placeholder="e.g. solotravel@instapay" className={Input} /></div>
+                <div><Lbl htmlFor="e-ipn">Account holder name</Lbl><input id="e-ipn" name="partnerInstapayName" defaultValue={e.partner_instapay?.name ?? ''} className={Input} /></div>
+                <div><Lbl htmlFor="e-ipp">Phone number</Lbl><input id="e-ipp" name="partnerInstapayPhone" dir="ltr" defaultValue={e.partner_instapay?.phone ?? ''} placeholder="+20 1xx xxx xxxx" className={Input} /></div>
+                <div><Lbl htmlFor="e-ipl">Direct InstaPay link (optional)</Lbl><input id="e-ipl" name="partnerInstapayLink" dir="ltr" defaultValue={e.partner_instapay?.link ?? ''} placeholder="https://ipn.eg/..." className={Input} /></div>
+              </div>
+            </details>
           </Card>
 
           <Card title="What’s included · السعر بيشمل" className="border-2 border-cocoa-200">
@@ -105,6 +117,11 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
             </fieldset>
           </Card>
 
+          <Card title="Extra questions on the booking form (optional) · أسئلة زيادة">
+            <p className="mb-3 text-xs text-slate-500">Asked after name, phone and e-mail. Type: a written answer, one choice, or several choices. Choices one per line; Arabic and English lines in the same order. The answers show on each booking, in Excel and in the e-mails.</p>
+            <QuestionsEditor initial={e.questions ?? []} />
+          </Card>
+
           <Card title="Event page look, videos & meal photos · مظهر الصفحة وصور الوجبات والفيديوهات" className="scroll-mt-6" id="media">
             <EventMediaManager eventId={isNew ? null : e.id} items={media.map((m) => ({ id: m.id, kind: m.kind, src: m.src, external: m.external, orientation: m.orientation, size: m.size, mime: m.mime }))} />
           </Card>
@@ -112,6 +129,15 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
 
         <div className="space-y-5">
           <Card title="Price, cost & capacity">
+            <div className="mb-3">
+              <Lbl>Visitor price type · نوع السعر للزوار</Lbl>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="fixed" defaultChecked={(e.price_mode ?? 'fixed') === 'fixed'} /> Fixed price</label>
+                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="free" defaultChecked={e.price_mode === 'free'} /> Free</label>
+                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="pwyw" defaultChecked={e.price_mode === 'pwyw'} /> Pay what you want (they write the amount)</label>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">Free and pay what you want: the booking is paid at the villa (POS); the price below is ignored for visitors.</p>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div><Lbl htmlFor="e-p">Visitor price (not staying at the villa), EGP</Lbl><input id="e-p" name="price" type="number" min={0} step="0.01" required defaultValue={v(e.price_cents)} className={Input} /></div>
               <div><Lbl htmlFor="e-c">Cost per attendee (EGP)</Lbl><input id="e-c" name="cost" type="number" min={0} step="0.01" defaultValue={v(e.cost_per_attendee_cents)} className={Input} /></div>
@@ -147,6 +173,10 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
                 <label className="flex items-start gap-2"><input type="radio" name="communityMode" value="pwyw" defaultChecked={e.community_mode === 'pwyw'} className="mt-1" /> <span><b>Pay what you want</b> for community members</span></label>
               </div>
             </fieldset>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div><Lbl htmlFor="e-pna">Price / entry note (Arabic, optional)</Lbl><input id="e-pna" name="priceNoteAr" dir="rtl" defaultValue={e.price_note?.ar ?? ''} placeholder="مثال: الدخول مجاني · العشا 300 ج.م" className={Input} /></div>
+              <div><Lbl htmlFor="e-pne">Price / entry note (English, optional)</Lbl><input id="e-pne" name="priceNoteEn" defaultValue={e.price_note?.en ?? ''} placeholder="e.g. Free entry · dinner EGP 300" className={Input} /></div>
+            </div>
             {!isNew && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Profit per ticket: <b>{fmt(profitPer)}</b>{e.capacity ? <> · full house: <b>{fmt(profitPer * e.capacity)}</b></> : null}</p>}
           </Card>
           <Card title="Dinner add-on">
@@ -176,6 +206,22 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
           <Card title="Choices on the booking form (meals / ticket types)">
             <OptionsEditor initial={(e.options ?? []) as any} />
             <p className="mt-2 text-xs text-slate-500">The guest must pick one of the shown choices; it appears on the ticket, the booking list and the POS. Breakfast events: the 1st choice is «Breakfast 1» of the weekly menu and the 2nd is «Breakfast 2»; hiding one here also hides its photo card on the event page.</p>
+          </Card>
+          <Card title="Where people book · مكان الحجز">
+            <div className="grid gap-2 text-sm">
+              <label className="flex items-start gap-2"><input type="radio" name="signupMode" value="here" className="mt-1" defaultChecked={(e.signup_mode ?? 'here') === 'here'} /> <span><b>On our page</b> · the booking form; bookings are in the dashboard.</span></label>
+              <label className="flex items-start gap-2"><input type="radio" name="signupMode" value="link" className="mt-1" defaultChecked={e.signup_mode === 'link'} /> <span><b>On another link</b> · e.g. the partner’s form or ticket site. The page shows a «Get tickets» button to it instead of the form.</span></label>
+              <div><Lbl htmlFor="e-su">Ticket link (for «On another link»)</Lbl><input id="e-su" name="signupUrl" dir="ltr" defaultValue={e.signup_url ?? ''} placeholder="https://forms.gle/… or https://tickets…" className={Input} /></div>
+              <div className="pt-2">
+                <Lbl htmlFor="e-ne">Send every booking to these e-mails</Lbl>
+                <textarea id="e-ne" name="notifyEmails" rows={3} dir="ltr" defaultValue={(e.notify_emails ?? []).join('\n')} className={Input} placeholder={'you@villalaylahostel.com\npartner@example.com'} />
+                <p className="mt-1 text-xs text-slate-500">One per line (yours and the partner’s). Empty = none.</p>
+              </div>
+            </div>
+          </Card>
+          <Card title="Look · لون الصفحة">
+            <div className="flex items-center gap-3 text-sm"><Lbl htmlFor="e-ac">Colour of the event page</Lbl><input id="e-ac" name="accent" type="color" defaultValue={e.accent ?? '#D29A45'} className="h-10 w-16 rounded border border-cocoa-200" /></div>
+            <p className="mt-1 text-xs text-slate-500">Gold (#D29A45) = the usual Villa Layla look.</p>
           </Card>
           <Card title="Where it shows on the website">
             <input type="hidden" name="daily_present" value="1" />
@@ -214,6 +260,16 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
       </form>
 
       {!isNew && (
+        <Card title="Make a copy for another date · نسخة لتاريخ تاني" className="mt-6">
+          <form action={eventCloneAction} className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="id" value={e.id} />
+            <div><Lbl htmlFor="cl-d">New date (empty = same dates as this one)</Lbl><input id="cl-d" name="date" type="date" className={Input} /></div>
+            <button className={BtnGhost}><Icon name="plus" size={16} /> Make the copy</button>
+          </form>
+          <p className="mt-2 text-xs text-slate-500">Copies everything: texts, prices, partners, photos and videos, questions. The copy starts hidden so you can check it first. Bookings are not copied.</p>
+        </Card>
+      )}
+      {!isNew && (
         <div className="mt-8 rounded-2xl border border-red-200 bg-red-50/60 p-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
@@ -222,7 +278,7 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
                 Delete event · حذف الإيفنت نهائياً
               </h3>
               <p className="mt-1 text-sm text-red-800">
-                Permanently delete this event from the website and dashboard. (If it has guest bookings, hide it instead).
+                Only for an event nobody booked. Once anyone books (paid or not, cancelled too), it can’t be deleted, so their bookings stay; hide it instead.
               </p>
             </div>
             <form action={deleteEventAction}>

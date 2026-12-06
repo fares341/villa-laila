@@ -12,6 +12,13 @@ export function priceLabel(cents: number, currency: string, lang: string) {
   return `${currency} ${v}`;
 }
 
+/** The visitor price: «Free», «Pay what you want», or the amount. */
+export function visitorPriceLabel(e: { price_cents: number; currency: string; price_mode?: string }, lang: string, view?: PriceView) {
+  if (e.price_mode === 'free') return lang === 'ar' ? 'مجانًا' : 'Free';
+  if (e.price_mode === 'pwyw') return lang === 'ar' ? 'ادفع اللي تحبه' : 'Pay what you want';
+  return view ? showPrice(e.price_cents, e.currency, view, lang) : priceLabel(e.price_cents, e.currency, lang);
+}
+
 export function whenLabel(date: string, lang: string) {
   const today = todayLocal();
   if (date === today) return lang === 'ar' ? 'اليوم' : 'Today';
@@ -38,7 +45,7 @@ export function toEventCard(e: PublicEvent, lang: string, view?: PriceView): Eve
     title: tr(e.title, lang),
     summary: tr(e.summary, lang),
     image: e.image,
-    price: view ? showPrice(e.price_cents, e.currency, view, lang) : priceLabel(e.price_cents, e.currency, lang),
+    price: visitorPriceLabel(e, lang, view),
     schedule: scheduleLabel(e, lang, (d) => dateLabel(d, lang)),
     time: `${timeLabel(e.start_time, lang)} – ${timeLabel(e.end_time, lang)}`,
     next: e.nextDate ? whenLabel(e.nextDate, lang) : '',

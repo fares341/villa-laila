@@ -351,3 +351,37 @@ export async function reopenEventDay(eventId: string, date: string, actor: strin
   await q(`UPDATE events SET closed_dates = array_remove(closed_dates, $2::text), updated_at=now() WHERE id=$1`, [eventId, date]);
   await audit(actor, 'event.reopen_day', 'event', eventId, { date });
 }
+
+/** Answers to the event's extra questions, as «question: answer» lines. */
+export function answerLines(b: { answers?: Record<string, unknown> | null }, questions: { id: string; label: { ar?: string; en?: string } }[], lang: 'ar' | 'en' = 'en'): [string, string][] {
+  return (questions ?? []).map((qn) => {
+    const a = b.answers?.[qn.id];
+    const v = Array.isArray(a) ? a.join(', ') : String(a ?? '');
+    return [(lang === 'ar' ? qn.label.ar || qn.label.en : qn.label.en || qn.label.ar) || '', v] as [string, string];
+  }).filter(([, v]) => v);
+}
+
+/** E-mails a new booking to the addresses chosen in the event (Send every booking to these e-mails). */
+export async function emailEventBooking(bookingId: string) {
+  const b = await bookingDetail(bookingId);
+  const ev = (await q<any>(`SELECT notify_emails, questions FROM events WHERE id=$1`, [b.event_id]))[0];
+  const to: string[] = ev?.notify_emails ?? [];
+  if (!to.length) return;
+  const { sendMail, mailEnabled } = await import('@/lib/mailer');
+  if (!mailEnabled()) { console.warn('[event mail] SMTP_* not set in .env, booking not e-mailed'); return; }
+  const title = tr(b.title, 'en') || b.slug;
+  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
+  const opt = (b.options ?? []).find((o: any) => o.key === b.option_key);
+  const rows: [string, string][] = [
+    ['Event', title + (opt ? ` · ${opt.en || opt.ar}` : '')], ['Date', String(b.event_date).slice(0, 10)], ['Ticket', b.ticket_code],
+    ['Name', b.full_name], ['Phone / WhatsApp', b.phone ?? ''], ['E-mail', b.email ?? ''], ['People', String(b.quantity)],
+    ['Total', `${b.currency} ${(Number(b.total_cents) / 100).toLocaleString('en-US')}`],
+    ...(b.pwyw_offer_cents != null ? [['Will pay (pay what you want)', `${b.currency} ${Number(b.pwyw_offer_cents) / 100}`] as [string, string]] : []),
+    ['Payment', String(b.pay_method)],
+    ...(b.is_hotel_guest ? [['Villa guest', 'Yes'] as [string, string]] : []),
+    ...answerLines(b, ev.questions ?? []),
+  ];
+  const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n');
+  const html = `<h2 style="font-family:sans-serif">New booking · ${esc(title)}</h2><table style="font-family:sans-serif;border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#76695D">${esc(k)}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`).join('')}</table>`;
+  await sendMail({ to, subject: `New booking: ${title} · ${String(b.event_date).slice(0, 10)} · ${b.full_name}`, text, html, replyTo: b.email || null });
+}

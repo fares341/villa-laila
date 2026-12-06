@@ -2154,3 +2154,13 @@ html.vl-mt body { top: 0 !important; position: static !important; }
 a.evd-pt:hover b { text-decoration: underline; }
 .evd-x { color: var(--color-gold-light, #E9C27E); font-weight: 800; font-size: 20px; line-height: 1; }
 .bfp-na { white-space: normal; text-align: center; max-width: calc(100% - 16px); line-height: 1.25; font-size: 12px; }
+/* Event page: staff preview of a hidden event, price note, tickets on another link */
+.evd-preview { margin: 0; padding: 10px 16px; text-align: center; background: #FFF4D6; color: #6B4A10; font-weight: 700; font-size: 14px; border-bottom: 1px solid #F0D99A; }
+.evd-pr-note { font-size: 13px; color: var(--color-text-secondary); }
+.evd-link .btn { justify-self: stretch; text-align: center; }
+.evb-q { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+.evb-q legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: var(--color-primary); letter-spacing: .04em; text-transform: uppercase; }
+.evb-q legend small { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--color-text-secondary); }
+.evb-q .cbx-opt { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1.5px solid var(--color-border); border-radius: var(--r-sm); background: var(--color-ivory); font-weight: 600; cursor: pointer; }
+.evb-q .cbx-opt:has(input:checked) { border-color: var(--color-primary); background: #fff; }
+.evb-q .cbx-opt input { width: 18px; height: 18px; accent-color: var(--color-primary-dark); }

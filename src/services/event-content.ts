@@ -50,7 +50,8 @@ export async function addEventMediaFile(eventId: string, kind: 'meal' | 'video' 
 
 export async function deleteEventMedia(mediaId: string, actor: string) {
   const r = await q<any>(`DELETE FROM event_media WHERE id=$1 RETURNING event_id, kind, file_path`, [mediaId]);
-  await removeFile(r[0]?.file_path);
+  // A copied event shares its photo files with the original: the file goes only when nothing uses it any more.
+  if (r[0]?.file_path && !(await q(`SELECT 1 FROM event_media WHERE file_path=$1 LIMIT 1`, [r[0].file_path])).length) await removeFile(r[0].file_path);
   if (r[0]) await audit(actor, 'event.media_delete', 'event', r[0].event_id, { kind: r[0].kind });
   return r[0]?.event_id as string | undefined;
 }

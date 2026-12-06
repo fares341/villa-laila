@@ -61,9 +61,9 @@ export async function POST(req: NextRequest) {
     const isCommunity = v.communityGuest === true || v.communityGuest === 'on' || v.communityGuest === 'true';
     const isDinner = v.dinner === true || v.dinner === 'on' || v.dinner === 'true';
 
-    // Hostel or community guest: how much they will pay for the tickets is required (same rule as the form).
+    // Pay what you want (villa guests, a community, or every visitor when the event says so): the amount they write.
     let pwywOfferCents: number | null = null;
-    if (isGuest || isCommunity) {
+    {
       const n = Number(String(v.pwyw ?? '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[,\s]/g, ''));
       // Required only when the event is pay-what-you-want (the booking service checks it).
       if (v.pwyw) {
@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
       attendees: attendeesOf(raw), requireAttendees: true,
       addonEventId: typeof raw.addon === 'string' && /^[0-9a-f-]{36}$/i.test(raw.addon) ? raw.addon : null,
       addonOptionKey: typeof raw.addonOption === 'string' && raw.addonOption ? raw.addonOption.slice(0, 40) : null,
+      answers: (() => { try { const a = JSON.parse(typeof raw.answers === 'string' ? raw.answers.slice(0, 8000) : '{}'); return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; } catch { return {}; } })(),
     });
 
     await notifyNewEventBooking(booking.id).catch((e) => console.error('[admin bot]', e));

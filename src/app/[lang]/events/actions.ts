@@ -51,7 +51,7 @@ export async function bookEventAction(formData: FormData) {
   const isCommunity = v.communityGuest === 'on';
   // Hostel or community guest: how much they want to pay for the tickets (whole pounds), required when ticked.
   let pwywOfferCents: number | null = null;
-  if (isGuest || isCommunity) {
+  {
     const n = Number(String(v.pwyw ?? '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[,\s]/g, ''));
     if (v.pwyw) {
       if (!Number.isFinite(n) || n < 0 || n > 100000) return back('pwyw');
@@ -66,6 +66,8 @@ export async function bookEventAction(formData: FormData) {
       isHotelGuest: isGuest, isCommunityGuest: isCommunity, stayReference: v.stayRef || null, pwywOfferCents, dinner: v.dinner === 'on',
       fullName: v.fullName, email: v.email, phone: v.phone || null, language: lang, payMethod: v.payMethod,
       attendees: attendeesOf(raw), requireAttendees: true, addonEventId: /^[0-9a-f-]{36}$/i.test(raw.addon || '') ? raw.addon : null, addonOptionKey: raw.addonOption ? String(raw.addonOption).slice(0, 40) : null,
+      // Extra questions: a_<id> fields (several values for «choose any»).
+      answers: Object.fromEntries([...new Set([...formData.keys()].filter((k) => k.startsWith('a_')))].map((k) => { const all = formData.getAll(k).map(String); return [k.slice(2), all.length > 1 ? all : all[0]]; })),
     });
     code = booking.ticket_code;
     bookingId = booking.id;

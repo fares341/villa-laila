@@ -173,6 +173,9 @@ const waKb = (wa: WaResult, label: string): Kb => (!wa.sent && wa.link ? [[{ tex
 /* ───────── Notifications (called by the website and the worker) ───────── */
 
 export async function notifyNewEventBooking(bookingId: string) {
+  // The e-mails chosen in the event (ours and the partner's) get every booking too.
+  const { emailEventBooking } = await import('./event-admin');
+  await emailEventBooking(bookingId).catch((e) => console.error('[event mail]', (e as Error).message));
   const { token } = await getAdminBotConfig();
   if (!token) return;
   const b = await bookingDetail(bookingId);

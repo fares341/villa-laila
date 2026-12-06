@@ -77,7 +77,7 @@ export default async function EventsDashboard({ searchParams }: { searchParams: 
 
 async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: any) {
   const bookings = await q<any>(`
-    SELECT b.*, e.title, e.slug, e.start_time, e.options, e.closed_dates, ax.title addon_title,
+    SELECT b.*, e.title, e.slug, e.start_time, e.options, e.closed_dates, e.questions, ax.title addon_title,
       (SELECT o FROM jsonb_array_elements(ax.options) o WHERE o->>'key'=b.addon_option LIMIT 1) addon_opt
     FROM event_bookings b JOIN events e ON e.id=b.event_id LEFT JOIN events ax ON ax.id=b.addon_event_id
     -- Every person who booked stays on the list, paid or not (an InstaPay hold that ran out shows as «Not paid»).
@@ -223,6 +223,8 @@ async function Bookings({ sp, from, to, today, receipts, canVerify, canEdit }: a
                         <Row k="Ticket"><Link className="font-mono underline" href={`/${b.language || 'en'}/tickets/${b.ticket_code}`}>{b.ticket_code}</Link></Row>
                         <Row k="Payment">{METHOD[b.pay_method] ?? b.pay_method}{b.checked_in_at ? ' · checked in' : b.attendance_confirmed_at ? ' · coming' : open && b.confirmed_at ? ' · confirmed' : ''}</Row>
                         <Row k="Total"><b className="tabular-nums">{fmt(Number(b.total_cents), b.currency)}</b></Row>
+                        {(b.questions ?? []).map((qn: any) => { const a = b.answers?.[qn.id]; const v = Array.isArray(a) ? a.join(', ') : a; return v ? <Row key={qn.id} k={qn.label?.en || qn.label?.ar}>{String(v)}</Row> : null; })}
+                        {b.pwyw_offer_cents != null && <Row k="Will pay">{fmt(Number(b.pwyw_offer_cents))}</Row>}
                         <Row k="Booked">{new Date(b.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Row>
                         {b.cancel_message && <Row k="Cancel"><span className="text-xs font-semibold text-red-700">{b.cancel_notified ? `Told: ${String(b.cancel_notified).replace('wa', 'WhatsApp').replace('email', 'e-mail').replace('+', ' + ')}` : 'Not told yet'}</span></Row>}
                       </dl>

@@ -37,7 +37,7 @@ export async function GET(req: Request) {
   let name = 'event-bookings';
 
   const eventRows = async (where: string, params: unknown[]) => (await q<any>(`
-    SELECT b.*, e.title, e.start_time, e.options, ax.title addon_title,
+    SELECT b.*, e.title, e.start_time, e.options, e.questions, ax.title addon_title,
       (SELECT o FROM jsonb_array_elements(ax.options) o WHERE o->>'key'=b.addon_option LIMIT 1) addon_opt
     FROM event_bookings b JOIN events e ON e.id=b.event_id LEFT JOIN events ax ON ax.id=b.addon_event_id
     WHERE ${where} ORDER BY b.event_date, e.start_time, b.created_at`, params)).map((b) => {
@@ -50,6 +50,8 @@ export async function GET(req: Request) {
       'Villa guest': b.is_hotel_guest ? 'Yes' : '', Total: money(b.total_cents), Currency: b.currency, Payment: METHOD[b.pay_method] ?? b.pay_method,
       Status: STATUS[st] ?? st, 'Checked in': b.checked_in_at ? when(b.checked_in_at) : '', 'Other guests': others,
       Language: b.language, 'Booked at': when(b.created_at), 'Staff note': b.staff_note ?? '',
+      // Answers to the event's extra questions, one column each.
+      ...Object.fromEntries((b.questions ?? []).map((qn: any) => { const a = b.answers?.[qn.id]; return [qn.label?.en || qn.label?.ar || qn.id, Array.isArray(a) ? a.join(', ') : a ?? '']; })),
     };
   });
 

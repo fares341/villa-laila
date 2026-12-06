@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { methodsFor } from '@/lib/event-pay';
 import { q, tx } from '@/lib/db';
 import type { Q } from '@/lib/db';
@@ -45,6 +45,17 @@ export type EventRow = Schedule & {
   daily?: boolean;
   /** Partners of a collab event (empty = a villa-only event). */
   partners?: { name: string; logo: string | null; link: string | null }[];
+  /** Visitors: a fixed price (price_cents), free, or pay what you want. */
+  price_mode?: 'fixed' | 'free' | 'pwyw';
+  price_note?: { ar?: string; en?: string };
+  /** InstaPay of the partner: when set, InstaPay bookings are paid to them. */
+  partner_instapay?: { address?: string; name?: string; phone?: string; link?: string };
+  questions?: EventQuestion[];
+  notify_emails?: string[];
+  /** 'link': tickets are taken on another site (signup_url), the page shows a button instead of the form. */
+  signup_mode?: 'here' | 'link';
+  signup_url?: string | null;
+  accent?: string | null;
 };
 export type GuestMode = 'pwyw' | 'fixed' | 'free' | 'percent' | 'none';
 export const guestModeOf = (e: Pick<EventRow, 'guest_mode' | 'guest_price_cents'> & { guest_discount_pct?: number | null }): GuestMode =>
@@ -141,14 +152,18 @@ export async function listPublicEvents(): Promise<PublicEvent[]> {
   }
 }
 
-export async function getPublicEvent(slug: string): Promise<PublicEvent | null> {
-  const r = (await q<EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE slug=$1 AND active`, [slug]))[0];
+/** preview: staff may open an event that is hidden from the website (the page says so and booking is off). */
+export async function getPublicEvent(slug: string, preview = false): Promise<PublicEvent | null> {
+  const r = (await q<EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE slug=$1 AND (active OR $2)`, [slug, preview]))[0];
   return r ? toPublic(r, await getWallets()) : null;
 }
 
 /** Every column except the image bytes. */
+export type EventQuestion = { id: string; label: { ar: string; en: string }; type: 'text' | 'choice' | 'multi'; options: { ar: string; en: string }[]; required: boolean };
+
 export const EVENT_COLS = `id, slug, title, summary, description, includes, image, price_cents, guest_price_cents, deposit_cents, dinner_cents, currency, start_time, end_time, recurrence, weekdays,
-  once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily, partners`;
+  once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily, partners,
+  price_mode, price_note, partner_instapay, questions, notify_emails, signup_mode, signup_url, accent`;
 
 const HELD = `(status IN ('paid','pending_verification','pay_on_site') OR (status='awaiting_payment' AND (hold_expires_at IS NULL OR hold_expires_at > now())))`;
 
@@ -182,6 +197,8 @@ export type EventBookingInput = {
   addonOptionKey?: string | null;
   /** Optional add-on: home-cooked dinner by the pool, per person (only when the event offers it). */
   dinner?: boolean;
+  /** Answers to the event's extra questions, by question id. */
+  answers?: Record<string, unknown>;
   fullName: string; email: string; phone?: string | null; language: string; payMethod: PayMethod;
 };
 
@@ -199,7 +216,8 @@ export async function createEventBooking(input: EventBookingInput) {
     if (!ev) throw new BookingError('NOT_FOUND', 'event');
     if (!isBookableDate(ev, input.date)) throw new BookingError('INVALID_DATES');
     // Only hostel guests or community guests may pay at the villa; everyone else pays by InstaPay (see methodsFor).
-    const isSpecial = !!input.isHotelGuest || !!input.isCommunityGuest;
+    // Free / pay-what-you-want events: visitors may pay at the villa too (nothing fixed to send online).
+    const isSpecial = !!input.isHotelGuest || !!input.isCommunityGuest || ev.price_mode === 'free' || ev.price_mode === 'pwyw';
     if (!methodsFor(liveMethods(ev, wallets), isSpecial).includes(input.payMethod)) throw new BookingError('INVALID_INPUT', 'pay_method');
 
     let optionKey: string | null = null;
@@ -212,8 +230,11 @@ export async function createEventBooking(input: EventBookingInput) {
 
     // Villa guests (when the event offers it): pay what they want, or the event's guest price, at the villa.
     // Only the dinner add-on, if chosen, keeps its full price.
+    if (ev.signup_mode === 'link' && ev.signup_url) throw new BookingError('NOT_FOUND');
     const mode = guestModeOf(ev);
-    let unit = ev.price_cents;
+    // Visitors: free or pay what you want (then the amount they write is a note; the money is taken at the villa / POS).
+    const vMode = ev.price_mode === 'free' || ev.price_mode === 'pwyw' ? ev.price_mode : 'fixed';
+    let unit = vMode === 'fixed' ? ev.price_cents : 0;
     let isGuest = false;
     let isCommunity = false;
     let stayRef: string | null = null;
@@ -227,7 +248,20 @@ export async function createEventBooking(input: EventBookingInput) {
       isCommunity = true;
     }
     // What the guest says they will pay for the tickets (a note for reception; the money is taken on the POS).
-    const isPwyw = (isGuest && mode === 'pwyw') || (isCommunity && ev.community_mode === 'pwyw');
+    const isPwyw = (isGuest && mode === 'pwyw') || (isCommunity && ev.community_mode === 'pwyw') || (!isGuest && !isCommunity && vMode === 'pwyw');
+    // Answers to the extra questions: each checked against its type and choices.
+    const answers: Record<string, string | string[]> = {};
+    const cleanA = (x: unknown, n: number) => String(x ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+    for (const qn of ev.questions ?? []) {
+      const raw = input.answers?.[qn.id];
+      const allowed = qn.options.map((o) => o.en || o.ar || '');
+      let a: string | string[] = '';
+      if (qn.type === 'multi') a = (Array.isArray(raw) ? raw : raw ? [raw] : []).map((x) => cleanA(x, 80)).filter((x) => allowed.includes(x));
+      else if (qn.type === 'choice') a = allowed.includes(cleanA(raw, 80)) ? cleanA(raw, 80) : '';
+      else a = cleanA(Array.isArray(raw) ? raw.join(', ') : raw, 500);
+      if (qn.required && (Array.isArray(a) ? !a.length : !a)) throw new BookingError('INVALID_INPUT', 'q:' + qn.id);
+      if (Array.isArray(a) ? a.length : a) answers[qn.id] = a;
+    }
     const offer = isPwyw && input.pwywOfferCents != null && Number.isFinite(input.pwywOfferCents) ? Math.max(0, Math.round(input.pwywOfferCents)) : null;
     if (offer != null && offer > 100_000_00) throw new BookingError('INVALID_INPUT', 'pwyw');
     if (isPwyw && offer == null) throw new BookingError('INVALID_INPUT', 'pwyw');
@@ -289,12 +323,12 @@ export async function createEventBooking(input: EventBookingInput) {
     }
     const row = (await c.query(
       `INSERT INTO event_bookings(ticket_code,event_id,event_date,quantity,option_key,is_hotel_guest,is_community_guest,stay_reference,full_name,email,phone,language,
-         unit_price_cents,total_cents,currency,pay_method,status,hold_expires_at,deposit_cents,dinner,dinner_cents,pwyw_offer_cents,attendees,addon_event_id,addon_cents,addon_option)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, CASE WHEN $18::int IS NULL THEN NULL ELSE now() + make_interval(mins => $18::int) END, $19, $20, $21, $22, $23, $24, $25, $26)
+         unit_price_cents,total_cents,currency,pay_method,status,hold_expires_at,deposit_cents,dinner,dinner_cents,pwyw_offer_cents,attendees,addon_event_id,addon_cents,addon_option,answers)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, CASE WHEN $18::int IS NULL THEN NULL ELSE now() + make_interval(mins => $18::int) END, $19, $20, $21, $22, $23, $24, $25, $26, $27)
        RETURNING *`,
       [code, ev.id, input.date, qty, optionKey, isGuest, isCommunity, stayRef, input.fullName.trim(), input.email.trim(), input.phone?.trim() || null, input.language,
         unit, total, ev.currency, input.payMethod, status, holdMin, deposit, dinnerEach > 0, dinnerEach, offer,
-        attendees.length ? JSON.stringify(attendees) : null, addon?.id ?? null, addon ? addonEach : null, addonOption])).rows[0];
+        attendees.length ? JSON.stringify(attendees) : null, addon?.id ?? null, addon ? addonEach : null, addonOption, Object.keys(answers).length ? JSON.stringify(answers) : null])).rows[0];
     await audit('website', 'event_booking.create', 'event_booking', row.id, { code, slug: ev.slug, date: input.date, qty, total, method: input.payMethod, dinner: dinnerEach > 0 }, c as unknown as Q);
     return { booking: row, event: ev };
   });
@@ -535,16 +569,6 @@ export async function deleteEvent(eventId: string, actor: string): Promise<strin
     throw new BookingError('CONFLICT', `Cannot delete «${title}» because ${bookings.length} people booked it (paid or not). Hide it from the website instead, so their bookings stay.`);
   }
 
-  // If there are cancelled or expired holds without online payments, remove them
-  if (bookings.length > 0) {
-    const bIds = bookings.map((b: any) => b.id);
-    const payments = await q<any>(`SELECT id FROM online_payments WHERE event_booking_id = ANY($1::uuid[])`, [bIds]);
-    if (payments.length > 0) {
-      throw new BookingError('CONFLICT', `Cannot delete «${title}» because it has payment records. You can hide it from the website instead.`);
-    }
-    await q(`DELETE FROM event_bookings WHERE event_id=$1`, [eventId]);
-  }
-
   // Remove from addon_event_ids in other events
   await q(`UPDATE events SET addon_event_ids = array_remove(addon_event_ids, $1::uuid) WHERE $1::uuid = ANY(addon_event_ids)`, [eventId]);
 
@@ -569,4 +593,62 @@ export async function setEventPartners(eventId: string, list: { name: string; lo
   }).filter((p) => p.name);
   await q(`UPDATE events SET partners=$2, updated_at=now() WHERE id=$1`, [eventId, JSON.stringify(clean)]);
   await audit(actor, 'event.partners', 'event', eventId, { partners: clean.map((p) => p.name) });
+}
+
+/* ───────── The options collab events had, on every event ───────── */
+
+export type EventCollabInput = {
+  priceMode?: string; priceNoteAr?: string; priceNoteEn?: string;
+  instapayAddress?: string; instapayName?: string; instapayPhone?: string; instapayLink?: string;
+  questions?: { id?: string; labelAr: string; labelEn: string; type: string; optionsAr: string; optionsEn: string; required: boolean }[];
+  notifyEmails?: string; signupMode?: string; signupUrl?: string; accent?: string;
+};
+
+export async function setEventCollabOptions(eventId: string, v: EventCollabInput, actor: string) {
+  const clean = (x: unknown, n: number) => String(x ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+  const priceMode = v.priceMode === 'free' || v.priceMode === 'pwyw' ? v.priceMode : 'fixed';
+  const questions: EventQuestion[] = [];
+  for (const x of v.questions ?? []) {
+    const label = { ar: clean(x.labelAr, 160), en: clean(x.labelEn, 160) };
+    if (!label.ar && !label.en) continue;
+    const type = x.type === 'choice' || x.type === 'multi' ? x.type : 'text';
+    const oa = String(x.optionsAr ?? '').split(/\r?\n/).map((o) => clean(o, 80)), oe = String(x.optionsEn ?? '').split(/\r?\n/).map((o) => clean(o, 80));
+    const options = Array.from({ length: Math.max(oa.length, oe.length) }, (_, i) => ({ ar: oa[i] || '', en: oe[i] || '' })).filter((o) => o.ar || o.en).slice(0, 12);
+    if (type !== 'text' && options.length < 2) throw new BookingError('INVALID_INPUT', `Question «${label.en || label.ar}» needs at least 2 choices (one per line)`);
+    questions.push({ id: x.id && /^q[a-z0-9]{2,12}$/.test(x.id) ? x.id : 'q' + randomUUID().slice(0, 6), label, type, options: type === 'text' ? [] : options, required: !!x.required });
+  }
+  const emails = Array.from(new Set(String(v.notifyEmails ?? '').split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter((e) => /^\S+@\S+\.\S+$/.test(e)))).slice(0, 10);
+  const signupMode = v.signupMode === 'link' ? 'link' : 'here';
+  const rawUrl = clean(v.signupUrl, 500);
+  const signupUrl = rawUrl ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`) : null;
+  if (signupMode === 'link' && !signupUrl) throw new BookingError('INVALID_INPUT', 'Write the ticket link (for «On another link»)');
+  const link = clean(v.instapayLink, 300);
+  const instapay = { address: clean(v.instapayAddress, 80), name: clean(v.instapayName, 80), phone: clean(v.instapayPhone, 30), link: /^https?:\/\//i.test(link) ? link : '' };
+  const accent = /^#[0-9a-f]{6}$/i.test(v.accent || '') && v.accent!.toLowerCase() !== '#d29a45' ? v.accent!.toLowerCase() : null;
+  await q(`UPDATE events SET price_mode=$2, price_note=$3, partner_instapay=$4, questions=$5, notify_emails=$6, signup_mode=$7, signup_url=$8, accent=$9,
+      price_cents = CASE WHEN $2='free' THEN 0 ELSE price_cents END, updated_at=now() WHERE id=$1`,
+    [eventId, priceMode, JSON.stringify({ ar: clean(v.priceNoteAr, 120), en: clean(v.priceNoteEn, 120) }), JSON.stringify(instapay),
+      JSON.stringify(questions.slice(0, 8)), emails, signupMode, signupUrl, accent]);
+  await audit(actor, 'event.collab_options', 'event', eventId, { priceMode, questions: questions.length, emails: emails.length, signupMode });
+}
+
+/** A copy of an event (everything, its photos and videos too) for another date. The copy starts hidden, so it can be checked first. */
+export async function cloneEvent(eventId: string, date: string | null, actor: string): Promise<string> {
+  const src = (await q<any>(`SELECT slug FROM events WHERE id=$1`, [eventId]))[0];
+  if (!src) throw new BookingError('NOT_FOUND', 'Event not found');
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BookingError('INVALID_INPUT', 'Pick a valid date');
+  const cols = (await q<{ c: string }>(`SELECT column_name c FROM information_schema.columns WHERE table_name='events' AND table_schema=current_schema()
+      AND column_name NOT IN ('id','slug','active','created_at','updated_at','closed_dates')`)).map((r) => `"${r.c}"`);
+  const slug = `${String(src.slug).replace(/-copy(-[a-z0-9]+)?$/, '')}-copy-${Date.now().toString(36).slice(-4)}`;
+  const id = await tx(async (c) => {
+    const row = (await c.query(`INSERT INTO events(slug, active, ${cols.join(',')}) SELECT $2, false, ${cols.join(',')} FROM events WHERE id=$1 RETURNING id`, [eventId, slug])).rows[0];
+    if (date) await c.query(`UPDATE events SET recurrence='once', once_date=$2, weekdays='{}', ends_on=NULL, sort_order=(SELECT COALESCE(max(sort_order),0)+10 FROM events) WHERE id=$1`, [row.id, date]);
+    const mcols = (await c.query(`SELECT column_name c FROM information_schema.columns WHERE table_name='event_media' AND table_schema=current_schema() AND column_name NOT IN ('id','event_id','created_at')`)).rows.map((r: any) => `"${r.c}"`);
+    if (mcols.length) await c.query(`INSERT INTO event_media(event_id, ${mcols.join(',')}) SELECT $2, ${mcols.join(',')} FROM event_media WHERE event_id=$1`, [eventId, row.id]);
+    return row.id as string;
+  });
+  // A copy with its own image bytes keeps its own image link.
+  await q(`UPDATE events SET image='/api/media/event/' || id::text || '?v=' || extract(epoch from now())::bigint WHERE id=$1 AND image_bytes IS NOT NULL`, [id]);
+  await audit(actor, 'event.clone', 'event', id, { from: eventId, date });
+  return id;
 }

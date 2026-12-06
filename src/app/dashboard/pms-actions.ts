@@ -288,9 +288,35 @@ export async function eventSave(fd: FormData) {
       communityName: str(fd.get('communityName')), communityMode: str(fd.get('communityMode')), communityPrice: str(fd.get('communityPrice')), communityPct: str(fd.get('communityPct')),
       guestPct: str(fd.get('guestPct')), addressAr: str(fd.get('addressAr')), addressEn: str(fd.get('addressEn')), mapUrl: str(fd.get('mapUrl')), waGroup: str(fd.get('waGroup')),
     }, u.email);
+    // The options collab events had: price type & note, partner InstaPay, extra questions, sign-up e-mails, ticket link, page colour.
+    if (fd.get('co_present')) {
+      const { setEventCollabOptions } = await import('@/services/events');
+      await setEventCollabOptions(savedId, {
+        priceMode: str(fd.get('priceMode')), priceNoteAr: str(fd.get('priceNoteAr')), priceNoteEn: str(fd.get('priceNoteEn')),
+        instapayAddress: str(fd.get('partnerInstapayAddress')), instapayName: str(fd.get('partnerInstapayName')), instapayPhone: str(fd.get('partnerInstapayPhone')), instapayLink: str(fd.get('partnerInstapayLink')),
+        notifyEmails: str(fd.get('notifyEmails')), signupMode: str(fd.get('signupMode')), signupUrl: str(fd.get('signupUrl')), accent: str(fd.get('accent')),
+        questions: Array.from({ length: 8 }, (_, i) => i).filter((i) => fd.get(`q${i}_present`) != null && fd.get(`q${i}_remove`) !== 'on').map((i) => ({
+          id: str(fd.get(`q${i}_id`)), labelAr: str(fd.get(`q${i}_labelAr`)), labelEn: str(fd.get(`q${i}_labelEn`)), type: str(fd.get(`q${i}_type`)),
+          optionsAr: String(fd.get(`q${i}_optionsAr`) ?? ''), optionsEn: String(fd.get(`q${i}_optionsEn`) ?? ''), required: fd.get(`q${i}_required`) === 'on',
+        })),
+      }, u.email);
+    }
   } catch (e) { go(back, 'err', msg(e)); }
   revalidatePath('/dashboard/events'); revalidatePath('/en'); revalidatePath('/ar');
   go(`/dashboard/events/edit/${savedId}`, 'ok', 'Saved and published on the website');
+}
+
+/** A copy of an event for another date (hidden until it is checked and switched on). */
+export async function eventCloneAction(fd: FormData) {
+  const u = await requireUser('events.manage');
+  const id = str(fd.get('id'));
+  let copy = '';
+  try {
+    const { cloneEvent } = await import('@/services/events');
+    copy = await cloneEvent(id, str(fd.get('date')) || null, u.email);
+  } catch (e) { go(`/dashboard/events/edit/${id}`, 'err', msg(e)); }
+  revalidatePath('/dashboard/events');
+  go(`/dashboard/events/edit/${copy}`, 'ok', 'This is the copy. It is hidden from the website: check it, then set it to shown and save.');
 }
 
 /* ───────── Channel manager ───────── */

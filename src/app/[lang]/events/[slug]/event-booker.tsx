@@ -63,8 +63,12 @@ export function EventBooker(props: {
   pairAddonId?: string | null;
   /** For that breakfast: its choices not available on each date. */
   pairNa?: Record<string, string[]>;
+  /** Extra questions of the event (asked after name, e-mail and phone). */
+  questions?: { id: string; label: string; type: 'text' | 'choice' | 'multi'; required: boolean; options: { value: string; label: string }[] }[];
+  /** Visitors: a fixed price, free, or pay what you want. */
+  visitorMode?: 'fixed' | 'free' | 'pwyw';
 }) {
-  const { mealDays = {} } = props;
+  const { mealDays = {}, questions = [], visitorMode = 'fixed' } = props;
   const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [], hasBreakfastPair = false, pairAddonId = null, pairNa = {} } = props;
   const show = (c: number) => (view ? showPrice(c, currency, view, lang) : fmt(c, currency, lang === 'ar'));
   const foreign = !!view && view.cur !== currency.toUpperCase();
@@ -133,6 +137,14 @@ export function EventBooker(props: {
     setSubmitting(true);
     const fd = new FormData(form);
     if (communityGuest) fd.set('communityGuest', '1');
+    // Answers to the extra questions, sent together (several ticks for «choose any»).
+    if (questions.length) {
+      const answers: Record<string, string | string[]> = {};
+      for (const qn of questions) { const all = fd.getAll('a_' + qn.id).map(String).filter(Boolean); answers[qn.id] = qn.type === 'multi' ? all : all[0] ?? ''; }
+      const missing = questions.find((qn) => qn.required && (Array.isArray(answers[qn.id]) ? !answers[qn.id].length : !answers[qn.id]));
+      if (missing) { setFormErr(ar ? `جاوب على: ${missing.label}` : `Please answer: ${missing.label}`); setSubmitting(false); return; }
+      fd.set('answers', JSON.stringify(answers));
+    }
 
     const buildFallbackWa = () => {
       const num = '201040551515';
@@ -190,7 +202,8 @@ export function EventBooker(props: {
       // The booking was refused (sold out, date gone, missing amount…): say why and let them fix it.
       if (res.status >= 400 && res.status < 500 && data?.error) {
         const code = String(data.error);
-        const msg = BOOK_ERR[code] ?? BOOK_ERR[code.split(':')[0]] ?? BOOK_ERR.invalid_input;
+        const qn = code.startsWith('invalid_input:q:') ? questions.find((x) => x.id === code.slice(16)) : null;
+        const msg = qn ? { ar: `جاوب على: ${qn.label}`, en: `Please answer: ${qn.label}` } : BOOK_ERR[code] ?? BOOK_ERR[code.split(':')[0]] ?? BOOK_ERR.invalid_input;
         setFormErr(ar ? msg.ar : msg.en);
         setSubmitting(false);
         return;
@@ -222,20 +235,21 @@ export function EventBooker(props: {
   useEffect(() => { if (mealOpt && option === mealOpt.key) setDinner(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hostel & community guests may pay at the villa (cash or instapay); everyone else pays by InstaPay.
-  const isSpecialGuest = hotelGuest || communityGuest;
+  // Free / pay what you want for visitors too: nothing to send online, it is paid at the villa.
+  const isSpecialGuest = hotelGuest || communityGuest || visitorMode !== 'fixed';
   const shownMethods = methodsFor(methods, isSpecialGuest) as Method[];
   const [method, setMethod] = useState<Method>(shownMethods[0] ?? methods[0]);
-  useEffect(() => { if (shownMethods.length) setMethod(shownMethods[0]); }, [hotelGuest, communityGuest]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (shownMethods.length) setMethod(shownMethods[0]); }, [hotelGuest, communityGuest, visitorMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const left = dates.find((d) => d.date === date)?.left ?? null;
   const maxQty = Math.max(1, Math.min(20, left ?? 20));
   // Villa guests & Partner/Community guests: pay what you want (0 now) or the discounted price.
   const guestFixed = ['fixed', 'free', 'percent'].includes(guestMode) && props.guestPriceCents != null;
   const communityFixed = ['fixed', 'free', 'percent'].includes(communityMode) && props.communityPriceCents != null;
-  const pwywMode = (hotelGuest && guestMode === 'pwyw') || (communityGuest && communityMode === 'pwyw');
+  const pwywMode = (hotelGuest && guestMode === 'pwyw') || (communityGuest && communityMode === 'pwyw') || (!hotelGuest && !communityGuest && visitorMode === 'pwyw');
   const unit = hotelGuest ? (guestFixed ? Number(props.guestPriceCents) : 0)
     : communityGuest ? (communityFixed ? Number(props.communityPriceCents) : 0)
-    : priceCents;
+    : visitorMode === 'fixed' ? priceCents : 0;
 
   // Same-day add-on events happening on the chosen date (with seats left).
   const dayAddons = addons.filter((a) => date in a.left && a.left[date] !== 0);
@@ -525,6 +539,17 @@ export function EventBooker(props: {
         <div className="evb-field"><label htmlFor="evb-name">{ar ? 'الاسم بالكامل' : 'Full name'}</label><input id="evb-name" name="fullName" required minLength={2} maxLength={80} autoComplete="name" /></div>
         <div className="evb-field"><label htmlFor="evb-email">{ar ? 'البريد الإلكتروني' : 'Email'}</label><input id="evb-email" name="email" type="email" required autoComplete="email" dir="ltr" /></div>
         <div className="evb-field"><label htmlFor="evb-phone">{ar ? 'رقم الموبايل / واتساب' : 'Mobile / WhatsApp'}</label><input id="evb-phone" name="phone" type="tel" required autoComplete="tel" dir="ltr" placeholder="+20 1xx xxx xxxx" /></div>
+        {questions.map((qn) => qn.type === 'text' ? (
+          <div className="evb-field" key={qn.id}><label htmlFor={'evq-' + qn.id}>{qn.label}{!qn.required && (ar ? ' (اختياري)' : ' (optional)')}</label>
+            <input id={'evq-' + qn.id} name={'a_' + qn.id} required={qn.required} maxLength={500} /></div>
+        ) : (
+          <fieldset className="cbx-q evb-q" key={qn.id}>
+            <legend>{qn.label}{!qn.required && (ar ? ' (اختياري)' : ' (optional)')}{qn.type === 'multi' && <small>{ar ? ' · اختار أكتر من واحد' : ' · choose any'}</small>}</legend>
+            {qn.options.map((o, k) => (
+              <label key={k} className="cbx-opt"><input type={qn.type === 'multi' ? 'checkbox' : 'radio'} name={'a_' + qn.id} value={o.value} required={qn.type === 'choice' && qn.required} /> <span>{o.label}</span></label>
+            ))}
+          </fieldset>
+        ))}
         {n > 1 && (
           <div className="evb-people">
             <p className="evb-fine"><b>{ar ? 'باقي الأفراد' : 'The other people'}</b> · {ar ? 'اكتب اسم ورقم كل واحد جاي معاك.' : 'Write the name and phone of each person coming with you.'}</p>

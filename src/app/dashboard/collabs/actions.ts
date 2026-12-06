@@ -61,7 +61,7 @@ export async function collabSaveAction(f: FormData) {
 
 export async function collabDeleteAction(f: FormData) {
   const u = await requireUser('events.manage');
-  await deleteCollab(S(f, 'id'), u.email);
+  try { await deleteCollab(S(f, 'id'), u.email); } catch (e) { go(`/dashboard/collabs/${S(f, 'id')}`, 'err', (e as Error).message || 'Could not delete'); }
   revalidatePath('/dashboard/collabs');
   go('/dashboard/collabs', 'ok', 'Deleted');
 }
