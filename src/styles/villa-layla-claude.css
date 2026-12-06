@@ -2193,33 +2193,30 @@ a.evd-pt:hover b { text-decoration: underline; }
 .evd-photos h2 { margin: 0 0 12px; }
 .cb-video-block { aspect-ratio: 16 / 9; width: 100%; overflow: hidden; border-radius: 16px; background: #000; margin: 24px 0; }
 .cb-video-block iframe, .cb-video-block video { width: 100%; height: 100%; border: 0; }
-/* InstaPay card: booking form and ticket page */
-.ipc { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: #fff; border: 1.5px solid #6C2BD9; box-shadow: 0 10px 28px -18px rgba(76, 29, 149, .55); }
-.ipc-head { display: flex; align-items: center; gap: 12px; }
-.ipc-logo { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(135deg, #7C3AED, #4C1D95); color: #fff; flex: none; }
-.ipc-logo svg { width: 22px; height: 22px; }
-.ipc-head small { display: block; font-size: 12px; color: var(--color-text-secondary); font-weight: 600; }
-.ipc-head b { font-size: 22px; color: #3B0764; line-height: 1.1; }
-.ipc-acct { display: grid; border: 1px solid #E9E1FB; border-radius: 12px; overflow: hidden; }
-.ipc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "k btn" "v btn"; align-items: center; column-gap: 10px; padding: 10px 12px; background: #FBF9FF; }
-.ipc-row + .ipc-row { border-top: 1px solid #E9E1FB; }
-.ipc-k { grid-area: k; font-size: 12px; color: var(--color-text-secondary); }
-.ipc-v { grid-area: v; font-size: 16px; color: var(--color-text); word-break: break-all; }
-[dir="rtl"] .ipc-v.num { text-align: right; }
-.ipc-copy { grid-area: btn; border: 1.5px solid #7C3AED; color: #5B21B6; background: #fff; border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 13px; cursor: pointer; min-height: 36px; }
-.ipc-copy.on { background: #7C3AED; color: #fff; }
-.ipc-open { justify-self: start; }
-.ipc-fine { font-size: 13px; color: var(--color-text-secondary); margin: 0; }
-.ipc-steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; font-size: 14px; color: var(--color-text); list-style: decimal; }
-.ipc-drop { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px; border: 2px dashed #C4B5FD; border-radius: 14px; background: #FBF9FF; cursor: pointer; }
-.ipc-drop.has { border-style: solid; border-color: #16A34A; background: #F0FDF4; }
-.ipc-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
-.ipc-drop img { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; flex: none; }
-.ipc-drop-ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: #EDE9FE; color: #5B21B6; font-size: 22px; flex: none; }
-.ipc-drop span:last-child { display: grid; gap: 2px; min-width: 0; }
-.ipc-drop b { font-size: 15px; color: var(--color-text); }
-.ipc-drop small { font-size: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+/* InstaPay transfer details: the same look as the collab ticket form (green box) */
+.ipx { margin-top: 4px; padding: 12px; border-radius: 12px; border: 1px solid rgba(16, 185, 129, .3); background: rgba(16, 185, 129, .05); display: grid; gap: 10px; text-align: start; }
+.ipx-title { margin: 0; font-size: 13px; font-weight: 700; color: #065F46; }
+.ipx-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.ipx-row span { color: #64748B; }
+.ipx-row b { color: #1E293B; }
+.ipx-amount { font-size: 15px; color: #065F46 !important; }
+.ipx-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px; background: #fff; border: 1px solid #E2E8F0; border-radius: 10px; font-size: 13px; }
+.ipx-box-t { min-width: 0; overflow: hidden; display: grid; gap: 2px; }
+.ipx-box-t span { color: #64748B; font-size: 11px; }
+.ipx-box-t b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #1E293B; user-select: all; overflow-wrap: anywhere; }
+[dir="rtl"] .ipx-box-t b { text-align: right; }
+.ipx-box-t b.ipx-ipa { color: #059669; }
+.ipx-copy { flex: none; padding: 5px 10px; font-size: 12px; border-radius: 6px; border: 0; background: #F1F5F9; color: #1E293B; cursor: pointer; min-height: 32px; }
+.ipx-copy:hover { background: #E2E8F0; }
+.ipx-link { font-size: 13px; color: #059669; text-decoration: underline; justify-self: start; }
+.ipx-fine { margin: 0; font-size: 13px; color: #64748B; }
+.ipx-proof { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(16, 185, 129, .2); }
+.ipx-proof label { font-size: 13px; font-weight: 700; color: #1E293B; }
+.ipx-proof input[type=file] { width: 100%; font-size: 13px; padding: 8px; border: 1px solid #E2E8F0; border-radius: 10px; background: #fff; cursor: pointer; }
+.ipx-proof input[type=file]::file-selector-button { margin-inline-end: 10px; padding: 6px 12px; border: 0; border-radius: 6px; background: #059669; color: #fff; font-weight: 700; cursor: pointer; }
+.ipx-proof small { font-size: 11px; color: #64748B; }
 .tk-ipc { padding: 0; border: 0; background: none; }
 .tk-ipc .btn { width: 100%; }
 .ipc .ipc-open { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border: 1.5px solid #7C3AED; border-radius: 999px; color: #5B21B6; background: #fff; font-weight: 700; font-size: 14px; text-decoration: none; }
 .ipc .ipc-open:hover { background: #F5F3FF; }
+.evb-wallet:has(.ipx) { padding: 0; border: 0; background: none; }

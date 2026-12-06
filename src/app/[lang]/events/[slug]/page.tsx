@@ -328,6 +328,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <EventBooker
                 questions={(ev.questions ?? []).map((qn) => ({ id: qn.id, label: isAr ? qn.label.ar || qn.label.en : qn.label.en || qn.label.ar, type: qn.type, required: qn.required, options: qn.options.map((o) => ({ value: o.en || o.ar, label: isAr ? o.ar || o.en : o.en || o.ar })) }))}
                 visitorMode={vMode}
+                instapayTo={pi.address || pi.phone ? (pi.name || (ev.partners ?? [])[0]?.name || null) : null}
                 hasBreakfastPair={breakfasts.length > 0 && !bfAddonRow}
                 pairAddonId={breakfasts.length > 0 && bfAddonRow ? bfAddonRow.id : null}
                 pairNa={bfAddonRow ? bfNa : {}}

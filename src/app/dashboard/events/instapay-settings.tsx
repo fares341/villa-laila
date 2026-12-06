@@ -41,7 +41,7 @@ export function InstapaySettings({ initial, waiting }: { initial: { address: str
       <div>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">What guests see</p>
         <div className={live ? '' : 'opacity-50'} dir="rtl" aria-hidden>
-          <InstapayCard ar amount="400 ج.م" address={v.address.trim()} phone={v.phone.trim()} name={v.name.trim()} link={/^https:\/\//i.test(v.link) ? v.link : ''} upload />
+          <InstapayCard ar amount="400 ج.م" address={v.address.trim()} phone={v.phone.trim()} name={v.name.trim()} link={/^https:\/\//i.test(v.link) ? v.link : ''} upload uploadRequired />
         </div>
       </div>
     </div>

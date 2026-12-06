@@ -161,7 +161,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
                     <form action={submitEventWalletAction} className="tk-pay-card tk-ipc">
                       <input type="hidden" name="lang" value={lang} /><input type="hidden" name="code" value={b.ticket_code} />
                       <input type="hidden" name="method" value="instapay" /><input type="hidden" name="payerName" value={b.full_name} />
-                      <InstapayCard ar={lang === 'ar'} amount={dueNow} address={acct.address} phone={acct.phone} name={acct.name} link={acct.link} upload uploadRequired />
+                      <InstapayCard ar={lang === 'ar'} amount={dueNow} address={acct.address} phone={acct.phone} name={acct.name} link={acct.link} to={pi.address || pi.phone ? pi.name || undefined : undefined} upload uploadRequired />
                       <button className="btn btn-book" type="submit">{L('Send the receipt', 'ابعت الإيصال')}</button>
                     </form>
                   );

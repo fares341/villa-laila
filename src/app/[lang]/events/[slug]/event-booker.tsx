@@ -69,6 +69,8 @@ export function EventBooker(props: {
   questions?: { id: string; label: string; type: 'text' | 'choice' | 'multi'; required: boolean; options: { value: string; label: string }[] }[];
   /** Visitors: a fixed price, free, or pay what you want. */
   visitorMode?: 'fixed' | 'free' | 'pwyw';
+  /** The event has its own InstaPay account: who gets the money («InstaPay (directly to …)»). */
+  instapayTo?: string | null;
 }) {
   const { mealDays = {}, questions = [], visitorMode = 'fixed' } = props;
   const { lang, slug, dates, options, priceCents, depositCents = null, dinnerCents = null, menu = {}, currency, methods, view, guestMode = 'pwyw', communityName = null, communityMode = 'none', addons = [], hasBreakfastPair = false, pairAddonId = null, pairNa = {} } = props;
@@ -302,8 +304,8 @@ export function EventBooker(props: {
       icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><rect x="2.5" y="5" width="19" height="14" rx="2.5" /><path d="M2.5 10h19M6 15h4" /></svg>,
     },
     instapay: {
-      t: 'InstaPay',
-      d: ar ? 'بعد ما تبعت رسالة الحجز على واتساب، الاستقبال هيبعتلك رقم InstaPay تحوّل عليه.' : 'After you send the booking message on WhatsApp, reception sends you the InstaPay details.',
+      t: props.instapayTo ? (ar ? `إنستاباي (مباشرة لـ ${props.instapayTo})` : `InstaPay (directly to ${props.instapayTo})`) : (ar ? 'إنستاباي' : 'InstaPay'),
+      d: ar ? 'حوّل على الحساب اللي هيظهر تحت وارفع صورة الإيصال، وهنأكدلك التذكرة.' : 'Transfer to the account shown below and attach the receipt screenshot; we confirm your ticket.',
       icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>,
     },
     vodafone_cash: {
@@ -591,7 +593,7 @@ export function EventBooker(props: {
               const w = props.wallets?.instapay;
               return (
                 <InstapayCard ar={ar} amount={fmt(deposit ?? (total + (pwyw ?? 0)), currency, ar)}
-                  address={w?.address ?? ''} phone={w?.phone ?? ''} name={w?.name ?? ''} link={w?.link ?? ''} upload={awaits} />
+                  address={w?.address ?? ''} phone={w?.phone ?? ''} name={w?.name ?? ''} link={w?.link ?? ''} to={props.instapayTo ?? undefined} upload={awaits} uploadRequired={awaits} />
               );
             })()}
           </div>

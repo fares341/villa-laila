@@ -1,74 +1,61 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { shrink } from '@/components/image-input';
 
 /**
- * How to pay by InstaPay, on the booking form and the ticket page: the amount, the account (with copy buttons),
- * «Open InstaPay», and the receipt screenshot (name="proof"; it goes to Payments to check, staff confirm the ticket).
+ * InstaPay transfer details, the same look as the collab ticket form (green box: «Transfer details for …», account
+ * name, address and number with Copy, the transfer link, the receipt screenshot). Used on the booking form and the
+ * ticket page; the receipt field is name="proof".
  */
-export function InstapayCard({ ar, amount, address, phone, name, link, upload, uploadRequired }: {
-  ar: boolean; amount: string; address: string; phone: string; name: string; link: string;
+export function InstapayCard({ ar, amount, address, phone, name, link, to, upload, uploadRequired }: {
+  ar: boolean; amount?: string; address: string; phone: string; name: string; link: string;
+  /** Who gets the money (shown in the title): the account name, else Villa Layla. */
+  to?: string;
   /** Show the receipt field (only when the booking waits for the money). */
   upload?: boolean; uploadRequired?: boolean;
 }) {
   const [copied, setCopied] = useState('');
-  const [file, setFile] = useState<{ name: string; url: string | null } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const ref = useRef<HTMLInputElement>(null);
+  const [note, setNote] = useState('');
   const L = (en: string, a: string) => (ar ? a : en);
-  const copy = async (v: string) => {
+  const who = to || name || L('Villa Layla', 'فيلا ليلى');
+  const copy = async (v: string, k: string) => {
     try { await navigator.clipboard.writeText(v); } catch { window.prompt(L('Copy', 'انسخ'), v); return; }
-    setCopied(v); setTimeout(() => setCopied(''), 1800);
+    setCopied(k); setTimeout(() => setCopied(''), 1800);
   };
-  const pick = async () => {
-    const el = ref.current; const f = el?.files?.[0];
-    if (!el || !f) { setFile(null); return; }
-    setBusy(true);
-    // A big phone screenshot is made lighter (the limit is 5 MB); a PDF stays as it is.
+  const pick = async (el: HTMLInputElement) => {
+    const f = el.files?.[0];
+    if (!f) { setNote(''); return; }
+    // A big phone screenshot is made lighter (the limit is 5 MB).
     if (/^image\//.test(f.type) && f.size > 1.5 * 1024 * 1024) {
+      setNote(L('Preparing…', 'بنجهز الصورة…'));
       try { const s = await shrink(f, 1800); const dt = new DataTransfer(); dt.items.add(s); el.files = dt.files; } catch { /* sent as it is */ }
     }
-    const g = el.files?.[0] ?? f;
-    setFile({ name: g.name, url: /^image\//.test(g.type) ? URL.createObjectURL(g) : null });
-    setBusy(false);
+    setNote(L('Receipt attached ✓', 'الإيصال اترفع ✓'));
   };
-  const Row = ({ k, v, mono }: { k: string; v: string; mono?: boolean }) => (
-    <div className="ipc-row">
-      <span className="ipc-k">{k}</span>
-      <b className={mono ? 'ipc-v num' : 'ipc-v'} dir={mono ? 'ltr' : undefined}>{v}</b>
-      {mono && <button type="button" className={`ipc-copy ${copied === v ? 'on' : ''}`} onClick={() => { void copy(v); }}>{copied === v ? L('Copied ✓', 'اتنسخ ✓') : L('Copy', 'نسخ')}</button>}
+  const Box = ({ k, label, v, cls }: { k: string; label: string; v: string; cls?: string }) => (
+    <div className="ipx-box">
+      <div className="ipx-box-t"><span>{label}</span><b className={cls} dir="ltr">{v}</b></div>
+      <button type="button" onClick={() => { void copy(v, k); }} className="ipx-copy">{copied === k ? L('Copied ✓', 'تم النسخ ✓') : L('Copy', 'نسخ')}</button>
     </div>
   );
   return (
-    <div className="ipc">
-      <div className="ipc-head">
-        <span className="ipc-logo" aria-hidden><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg></span>
-        <div><small>{L('Transfer by InstaPay', 'حوّل بإنستاباي')}</small><b className="num" dir={ar ? undefined : 'ltr'}>{amount}</b></div>
-      </div>
-      {(address || phone) ? (
-        <div className="ipc-acct">
-          {address && <Row k={L('InstaPay address', 'عنوان إنستاباي')} v={address} mono />}
-          {phone && <Row k={L('Mobile number', 'رقم الموبايل')} v={phone} mono />}
-          {name && <Row k={L('Account name', 'اسم الحساب')} v={name} />}
-        </div>
-      ) : <p className="ipc-fine">{L('Reception will send you the InstaPay account on WhatsApp.', 'الاستقبال هيبعتلك حساب إنستاباي على واتساب.')}</p>}
-      {link && /^https:\/\//i.test(link) && <a className="btn btn-line ipc-open" href={link} target="_blank" rel="noopener noreferrer">{L('Open InstaPay', 'افتح إنستاباي')} ↗</a>}
+    <div className="ipx">
+      <p className="ipx-title">{L(`Transfer details for ${who}:`, `بيانات التحويل لـ ${who}:`)}</p>
+      {amount && <div className="ipx-row"><span>{L('Amount:', 'المبلغ:')}</span><b className="ipx-amount">{amount}</b></div>}
+      {name && <div className="ipx-row"><span>{L('Account name:', 'اسم الحساب:')}</span><b>{name}</b></div>}
+      {address && <Box k="ipa" label={L('InstaPay username / IPA:', 'عنوان إنستاباي:')} v={address} cls="ipx-ipa" />}
+      {phone && <Box k="phone" label={L('Mobile number:', 'رقم الموبايل:')} v={phone} />}
+      {!address && !phone && <p className="ipx-fine">{L('Reception will send you the InstaPay account on WhatsApp.', 'الاستقبال هيبعتلك حساب إنستاباي على واتساب.')}</p>}
+      {link && /^https:\/\//i.test(link) && <a href={link} target="_blank" rel="noopener noreferrer" className="ipx-link">{L('Open InstaPay transfer link ↗', 'فتح رابط التحويل بإنستاباي ↗')}</a>}
       {upload && (
-        <>
-          <ol className="ipc-steps">
-            <li>{L(`Send ${amount} to the account above.`, `حوّل ${amount} على الحساب اللي فوق.`)}</li>
-            <li>{L('Take a screenshot of the transfer.', 'خد سكرين شوت للتحويل.')}</li>
-            <li>{L('Attach it here. We check it and confirm your ticket on WhatsApp.', 'ارفعها هنا، وهنراجعها ونأكدلك التذكرة على واتساب.')}</li>
-          </ol>
-          <label className={`ipc-drop ${file ? 'has' : ''}`}>
-            <input ref={ref} type="file" name="proof" accept="image/*,application/pdf" required={uploadRequired} onChange={() => { void pick(); }} />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {file?.url ? <img src={file.url} alt="" /> : <span className="ipc-drop-ic" aria-hidden>⇪</span>}
-            <span>{busy ? L('Preparing…', 'بنجهز الصورة…') : file ? <><b>{L('Receipt attached ✓', 'الإيصال اترفع ✓')}</b><small>{file.name} · {L('tap to change', 'دوس للتغيير')}</small></>
-              : <><b>{L('Attach the transfer screenshot', 'ارفع صورة التحويل')}</b><small>{uploadRequired ? L('Photo or PDF', 'صورة أو PDF') : L('Optional now: you can also send it later from your ticket page', 'اختياري دلوقتي: ممكن تبعته بعدين من صفحة التذكرة')}</small></>}</span>
-          </label>
-        </>
+        <div className="ipx-proof">
+          <label htmlFor="ipx-proof">{L('Transfer receipt screenshot', 'صورة إيصال التحويل')}{uploadRequired ? ' *' : ''}</label>
+          <input id="ipx-proof" name="proof" type="file" accept="image/*,application/pdf" required={uploadRequired} onChange={(e) => { void pick(e.currentTarget); }} />
+          <small>{note || (uploadRequired
+            ? L('Please attach the screenshot to confirm your ticket.', 'يرجى إرفاق لقطة شاشة للإيصال لتأكيد التذكرة.')
+            : L('You can also send it later from your ticket page.', 'ممكن كمان تبعته بعدين من صفحة التذكرة.'))}</small>
+        </div>
       )}
     </div>
   );
