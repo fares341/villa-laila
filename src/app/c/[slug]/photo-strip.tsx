@@ -22,7 +22,8 @@ export function PhotoStrip({ photos, ar }: { photos: string[]; ar: boolean }) {
     return () => window.removeEventListener('keydown', k);
   }, [open]);
 
-  const isVideo = (src?: string | null) => !!src && (/\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(src) || src.startsWith('/api/media/site/'));
+  // A video by its file type only: photos are uploaded to /api/media/site/ too (….jpg), and were shown as empty videos.
+  const isVideo = (src?: string | null) => !!src && /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(src);
 
   return (
     <>

@@ -2220,3 +2220,7 @@ a.evd-pt:hover b { text-decoration: underline; }
 .ipc .ipc-open { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border: 1.5px solid #7C3AED; border-radius: 999px; color: #5B21B6; background: #fff; font-weight: 700; font-size: 14px; text-decoration: none; }
 .ipc .ipc-open:hover { background: #F5F3FF; }
 .evb-wallet:has(.ipx) { padding: 0; border: 0; background: none; }
+/* The booking card is long (often taller than the screen): it scrolls with the page, so it never slides over the
+   WhatsApp community / group card under it. */
+.evd-side .evd-book { position: static; }
+.evd-side .wag-side { margin-top: 0; }
