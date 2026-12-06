@@ -12,7 +12,7 @@ import { refreshRates } from '@/services/pms/fx';
 import { scanAndSchedule, runDue, schedule } from '@/services/followups';
 import { botSend, notifyStaff } from '@/services/conversations';
 import { syncHostelworldData } from '@/services/hostelworld-sync';
-import { adminPollLoop, notifyNewEventBooking, getAdminBotConfig } from '@/services/admin-bot';
+import { adminPollLoop, notifyNewEventBooking, getAdminBotConfig, sendDueEventHeadcounts } from '@/services/admin-bot';
 import { sendDueReminders } from '@/services/event-admin';
 import { sendDailyCardPayersReport } from '@/services/pms/card-payers';
 import { sendDueDriverReminders } from '@/services/pms/taxi';
@@ -33,6 +33,9 @@ async function tick() {
     // Event bookings: reminder an hour before (WhatsApp + attendance link), and owner alerts the website could not send.
     const rem = await sendDueReminders().catch((e) => { console.error('[event reminders]', e); return 0; });
     if (rem) log('event reminders sent:', rem);
+    // 2 hours before each event: send booked headcount summary to event admins on Telegram.
+    const hc = await sendDueEventHeadcounts().catch((e) => { console.error('[event headcount]', e); return 0; });
+    if (hc) log('event 2h headcount alerts sent:', hc);
     // Airport taxi: remind the driver 30 minutes before the trip.
     const drv = await sendDueDriverReminders().catch((e) => { console.error('[taxi reminders]', e); return 0; });
     if (drv) log('taxi driver reminders:', drv);

@@ -80,8 +80,8 @@ export async function bookEventAction(formData: FormData) {
         catch (e) { console.error('[event wallet proof]', e); }
       }
     }
-    await notifyNewEventBooking(booking.id).catch((e) => console.error('[admin bot]', e));
-    if (proofId) await notifyWalletProof(proofId).catch((e) => console.error('[admin bot]', e));
+    const sentWithProof = await notifyNewEventBooking(booking.id).catch((e) => { console.error('[admin bot]', e); return false; });
+    if (proofId && !sentWithProof) await notifyWalletProof(proofId).catch((e) => console.error('[admin bot]', e));
     if (v.payMethod === 'paymob' && booking.status === 'awaiting_payment') {
       let url: string | null = null;
       try { url = await startEventPaymob(code, await siteBase()); }

@@ -109,8 +109,8 @@ export async function POST(req: NextRequest) {
         const { notifyWalletProof } = await import('@/services/admin-bot');
         const id = await submitEventWalletProof(booking.ticket_code, 'instapay', v.fullName, '', { bytes: Buffer.from(await proofFile.arrayBuffer()), mime: proofFile.type || 'application/octet-stream' });
         proofSent = true;
-        await notifyNewEventBooking(booking.id).catch((e) => console.error('[admin bot]', e));
-        await notifyWalletProof(id).catch((e) => console.error('[admin bot]', e));
+        const sentWithProof = await notifyNewEventBooking(booking.id).catch((e) => { console.error('[admin bot]', e); return false; });
+        if (!sentWithProof) await notifyWalletProof(id).catch((e) => console.error('[admin bot]', e));
       } catch (e) { console.error('[event instapay proof]', (e as Error).message); }
     }
     if (!proofSent) await notifyNewEventBooking(booking.id).catch((e) => console.error('[admin bot]', e));

@@ -11,7 +11,8 @@ import {
 import { addEventMedia, deleteEventMedia, setEventCover, updateEventField, setEventActive, togglePayMethod, createEventQuick, parseTime, type EventField } from './event-content';
 import { walletLabel } from './wallets';
 import { waLink, normalizePhone, type WaResult } from './whatsapp';
-import { scheduleLabel, dateLabel } from '@/lib/event-dates';
+import { scheduleLabel, dateLabel, upcomingDates } from '@/lib/event-dates';
+import { uploadPath } from '@/lib/uploads';
 
 /**
  * Telegram bot for the owner (separate from the guest bot). Every new event booking and every InstaPay /
@@ -88,11 +89,21 @@ export const adminApi = {
   },
   async file(chatId: string, kind: 'photo' | 'document', bytes: Buffer, mime: string, caption: string, kb?: Kb) {
     const { token } = await getAdminBotConfig(); if (!token) return null;
-    const fd = new FormData();
-    fd.append('chat_id', chatId); fd.append('caption', caption.slice(0, 1000));
-    if (kb) fd.append('reply_markup', JSON.stringify(markup(kb)));
-    fd.append(kind, new Blob([new Uint8Array(bytes)], { type: mime }), kind === 'photo' ? 'receipt.jpg' : mime === 'application/pdf' ? 'receipt.pdf' : 'file');
-    return call(token, kind === 'photo' ? 'sendPhoto' : 'sendDocument', fd);
+    const realMime = detectMime(bytes, mime);
+    const ext = extForMime(realMime);
+    const sendAs = async (asKind: 'photo' | 'document') => {
+      const fd = new FormData();
+      fd.append('chat_id', chatId); fd.append('caption', caption.slice(0, 1000));
+      if (kb) fd.append('reply_markup', JSON.stringify(markup(kb)));
+      fd.append(asKind, new Blob([new Uint8Array(bytes)], { type: realMime }), `receipt.${ext}`);
+      return call(token, asKind === 'photo' ? 'sendPhoto' : 'sendDocument', fd);
+    };
+    const tryPhoto = kind === 'photo' && isTgPhotoMime(realMime);
+    if (tryPhoto) {
+      try { return await sendAs('photo'); }
+      catch (e) { console.error('[admin bot sendPhoto fallback->doc]', (e as Error).message); }
+    }
+    return sendAs('document');
   },
   /** A named file (e.g. the daily Excel). */
   async document(chatId: string, bytes: Buffer, filename: string, caption: string) {
@@ -114,6 +125,19 @@ export const adminApi = {
     return Buffer.from(await res.arrayBuffer());
   },
 };
+
+function detectMime(bytes: Buffer, fallback = 'application/octet-stream'): string {
+  if (bytes.length >= 4) {
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) return 'application/pdf';
+    if (bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+    if (bytes.subarray(0, 4).toString('ascii') === 'GIF8') return 'image/gif';
+  }
+  return fallback || 'application/octet-stream';
+}
+const isTgPhotoMime = (m: string) => m === 'image/jpeg' || m === 'image/png' || m === 'image/webp';
+const extForMime = (m: string) => ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf' } as Record<string, string>)[m] || 'bin';
 
 export const EVENTS_ONLY_CHAT_IDS = new Set(['1815637749']);
 export const EXTRA_ROOM_CHAT_IDS = ['808528101'];
@@ -172,19 +196,44 @@ const waKb = (wa: WaResult, label: string): Kb => (!wa.sent && wa.link ? [[{ tex
 
 /* ───────── Notifications (called by the website and the worker) ───────── */
 
-export async function notifyNewEventBooking(bookingId: string) {
+/** Notifies event admins of a new booking. When a receipt photo was uploaded with the booking, sends it together and returns true. */
+export async function notifyNewEventBooking(bookingId: string): Promise<boolean> {
   // The e-mails chosen in the event (ours and the partner's) get every booking too.
   const { emailEventBooking } = await import('./event-admin');
   await emailEventBooking(bookingId).catch((e) => console.error('[event mail]', (e as Error).message));
-  const { token } = await getAdminBotConfig();
-  if (!token) return;
+  const { token, chat_ids } = await getAdminBotConfig();
+  if (!token) return false;
   const b = await bookingDetail(bookingId);
-  if (b.admin_notified_at) return;
+  if (b.admin_notified_at) return false;
   await q(`UPDATE event_bookings SET admin_notified_at=now() WHERE id=$1`, [bookingId]);
+  const kb = await bookingKb(b);
+  // If a transfer receipt was already uploaded with this booking, send the receipt photo directly with the booking details.
+  if (b.proof_id) {
+    const op = (await q<any>(`SELECT id, provider, proof, proof_mime, amount_cents, currency FROM online_payments WHERE id=$1`, [b.proof_id]))[0];
+    if (op?.proof) {
+      const msg = bookingText(b, 'حجز جديد') + '\n📎 صورة إيصال التحويل مرفقة — راجع الفلوس في التطبيق وبعدها أكّد.';
+      const bytes = Buffer.isBuffer(op.proof) ? op.proof : Buffer.from(op.proof);
+      const mime = detectMime(bytes, String(op.proof_mime || ''));
+      const kind = isTgPhotoMime(mime) ? 'photo' : 'document';
+      if (msg.length <= 1000) {
+        for (const id of chat_ids) {
+          await adminApi.file(id, kind, bytes, mime, msg, kb).catch((e) => console.error('[admin bot booking+proof]', e.message));
+        }
+      } else {
+        await toAll(msg, kb);
+        const shortCap = `🧾 إيصال ${walletLabel(op.provider, true)} · ${b.ticket_code}\n${tr(b.title, 'ar')} · ${b.event_date} · ${b.quantity} فرد\nالمبلغ: ${(Number(op.amount_cents) / 100).toLocaleString('en-US')} ${op.currency}`;
+        for (const id of chat_ids) {
+          await adminApi.file(id, kind, bytes, mime, shortCap, [[{ text: 'تأكيد الإيصال والحجز', data: `p:ok:${op.id}` }, { text: 'رفض', data: `p:no:${op.id}` }]]).catch((e) => console.error('[admin bot proof]', e.message));
+        }
+      }
+      return true;
+    }
+  }
   const hint = b.pay_method === 'instapay' || b.pay_method === 'vodafone_cash'
-    ? (b.status === 'pending_verification' ? '\nالإيصال وصل في رسالة لوحده.' : `\nاختار ${walletLabel(b.pay_method, true)} ولسه مارفعش الإيصال.`)
+    ? (b.status === 'pending_verification' ? '\nالإيصال وصل.' : `\nاختار ${walletLabel(b.pay_method, true)} ولسه مارفعش الإيصال.`)
     : b.pay_method === 'paymob' && b.status === 'awaiting_payment' ? '\nبيدفع بالبطاقة دلوقتي (Paymob).' : '';
-  await toAll(bookingText(b, 'حجز جديد') + hint, await bookingKb(b));
+  await toAll(bookingText(b, 'حجز جديد') + hint, kb);
+  return false;
 }
 
 export async function notifyWalletProof(onlinePaymentId: string) {
@@ -875,24 +924,192 @@ export async function testAdminBot(): Promise<string> {
   return me.username;
 }
 
-/** Someone signed up on a collab event page. */
+/** Someone signed up on a collab event page (sends the uploaded receipt photo when present). */
 export async function notifyCollabRsvp(
-  r: { full_name: string; phone: string; people: number; note?: string | null; pay_method?: string | null; proof_url?: string | null; is_guest?: boolean | null; is_community_guest?: boolean | null },
-  c: { partner_name: string; title: { ar?: string; en?: string }; event_date: string | null; community_name?: string | null },
+  r: { full_name: string; phone: string; people: number; note?: string | null; pay_method?: string | null; proof_url?: string | null; total_cents?: number | null; is_guest?: boolean | null; is_hotel_guest?: boolean | null; is_community_guest?: boolean | null },
+  c: { id?: string; partner_name: string; partners?: { name: string }[] | null; title: { ar?: string; en?: string }; event_date: string | null; community_name?: string | null },
   updated: boolean
 ) {
+  const { token, chat_ids } = await getAdminBotConfig();
+  if (!token) return;
+  const partnersList = [c.partner_name, ...(c.partners ?? []).map((p) => p.name)].filter(Boolean);
+  const partnerLabel = partnersList.length <= 1 ? (partnersList[0] ?? '') : `${partnersList.slice(0, -1).join(', ')} & ${partnersList[partnersList.length - 1]}`;
   const payLine = r.pay_method === 'instapay'
-    ? `📱 الدفع: إنستاباي للشريك${r.proof_url ? ' (تم إرفاق إيصال التحويل)' : ' (لم يُرفق إيصال)'}`
+    ? `📱 الدفع: إنستاباي${r.proof_url ? ' · 📎 صورة الإيصال مرفقة' : ' (لم يُرفق إيصال)'}`
     : '💵 الدفع: كاش في المكان';
-
-  const guestBadge = r.is_guest ? ' · 🏨 نزيل بالفيلا' : r.is_community_guest ? ` · 👥 مع ${c.community_name || 'الكوميونيتي'}` : '';
-
-  await toAll([
-    `${updated ? '✏️ عدّل تسجيله' : '🎟 تسجيل جديد'} · ${c.title.ar || c.title.en} & ${c.partner_name}${c.event_date ? ` (${c.event_date})` : ''}`,
+  const totalLine = r.total_cents != null && Number(r.total_cents) > 0
+    ? `💰 الإجمالي: ${(Number(r.total_cents) / 100).toLocaleString('en-US')} EGP`
+    : '';
+  const guestBadge = (r.is_hotel_guest || r.is_guest) ? ' · 🏨 نزيل بالفيلا' : r.is_community_guest ? ` · 👥 مع ${c.community_name || 'الكوميونيتي'}` : '';
+  const text = [
+    `${updated ? '✏️ عدّل تسجيله' : '🎟 تسجيل جديد'} · ${c.title.ar || c.title.en}${partnerLabel ? ` & ${partnerLabel}` : ''}${c.event_date ? ` (${c.event_date})` : ''}`,
     `${r.full_name} · ${r.phone} · ${r.people} فرد${guestBadge}`,
+    totalLine,
     payLine,
     r.note ? `ملاحظة: ${r.note}` : '',
-  ].filter(Boolean).join('\n'));
+  ].filter(Boolean).join('\n');
+
+  const phone = normalizePhone(r.phone);
+  const kb: Kb = [[
+    ...(phone ? [{ text: 'واتساب الضيف', url: `https://wa.me/${phone}` }] : []),
+    ...(c.id ? [{ text: 'فتح في الداشبورد', url: `https://villalaylahostel.com/dashboard/collabs/${c.id}` }] : []),
+  ]].filter((row) => row.length > 0);
+
+  // If a receipt image/PDF was uploaded to /api/media/site/<uuid>.<ext>, read and send it directly to Telegram.
+  let proofBytes: Buffer | null = null;
+  let proofMime = 'application/octet-stream';
+  const m = r.proof_url ? /^\/api\/media\/site\/([0-9a-f-]{36})\.([a-z0-9]{2,5})$/i.exec(r.proof_url) : null;
+  if (m) {
+    try {
+      proofBytes = await fs.promises.readFile(uploadPath(`site/${m[1]}.${m[2].toLowerCase()}`));
+      const extMap: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf' };
+      proofMime = detectMime(proofBytes, extMap[m[2].toLowerCase()] || 'application/octet-stream');
+    } catch (e) {
+      console.error('[collab proof read]', (e as Error).message);
+    }
+  }
+
+  for (const id of chat_ids) {
+    if (proofBytes) {
+      await adminApi.file(id, isTgPhotoMime(proofMime) ? 'photo' : 'document', proofBytes, proofMime, text, kb).catch((e) => console.error('[admin bot collab proof]', e.message));
+    } else {
+      await adminApi.send(id, text, kb).catch((e) => console.error('[admin bot collab]', e.message));
+    }
+  }
+}
+
+/**
+ * Two hours before any event (regular event or collab), sends the headcount summary
+ * to the event Telegram recipients (admin_bot.chat_ids). Uses event_headcount_alerts to send once per occurrence.
+ */
+export async function sendDueEventHeadcounts(): Promise<number> {
+  const { token } = await getAdminBotConfig();
+  if (!token) return 0;
+  let sent = 0;
+  const today = todayCairo();
+  const tomorrow = plusDays(today, 1);
+
+  // 1) Events table (normal, weekly, daily, and partner events)
+  const events = await q<EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE active`);
+  for (const ev of events) {
+    if (!ev.start_time || !/^\d{1,2}:\d{2}$/.test(ev.start_time)) continue;
+    const dates = upcomingDates(ev, 3, new Date(), 2).filter((d) => d === today || d === tomorrow);
+    for (const d of dates) {
+      const dueRow = (await q<any>(
+        `SELECT ((($1 || ' ' || $2)::timestamp AT TIME ZONE 'Africa/Cairo') BETWEEN now() + interval '15 minutes' AND now() + interval '122 minutes') AS due`,
+        [d, ev.start_time]
+      ))[0];
+      if (!dueRow?.due) continue;
+
+      const s = (await q<any>(`
+        SELECT
+          count(*)::int AS bookings_count,
+          COALESCE(SUM(quantity), 0)::int AS total_people,
+          COALESCE(SUM(CASE WHEN status='paid' THEN quantity ELSE 0 END), 0)::int AS paid_people,
+          COUNT(CASE WHEN status='paid' THEN 1 END)::int AS paid_count,
+          COALESCE(SUM(CASE WHEN status='pending_verification' THEN quantity ELSE 0 END), 0)::int AS pending_people,
+          COUNT(CASE WHEN status='pending_verification' THEN 1 END)::int AS pending_count,
+          COALESCE(SUM(CASE WHEN status='pay_on_site' THEN quantity ELSE 0 END), 0)::int AS onsite_people,
+          COUNT(CASE WHEN status='pay_on_site' THEN 1 END)::int AS onsite_count,
+          COALESCE(SUM(CASE WHEN status='awaiting_payment' THEN quantity ELSE 0 END), 0)::int AS awaiting_people,
+          COUNT(CASE WHEN status='awaiting_payment' THEN 1 END)::int AS awaiting_count,
+          COALESCE(SUM(CASE WHEN dinner THEN quantity ELSE 0 END), 0)::int AS total_dinners
+        FROM event_bookings
+        WHERE event_id = $1 AND event_date = $2
+          AND status NOT IN ('cancelled', 'expired')
+          AND NOT (status = 'awaiting_payment' AND hold_expires_at IS NOT NULL AND hold_expires_at < now())
+      `, [ev.id, d]))[0] || {};
+
+      const isDaily = ev.daily ?? (ev.recurrence === 'daily' || (ev.recurrence === 'weekly' && (ev.weekdays ?? []).length >= 5));
+      // For daily experiences (Pool Day / Breakfast / Dinner), only alert when at least 1 booking exists.
+      if (isDaily && !(s.bookings_count > 0)) continue;
+
+      const claimed = await q<any>(
+        `INSERT INTO event_headcount_alerts(kind, ref_id, event_date) VALUES('event', $1, $2) ON CONFLICT DO NOTHING RETURNING ref_id`,
+        [ev.id, d]
+      );
+      if (!claimed.length) continue;
+
+      const dateFmt = dateLabel(d, 'ar', { weekday: 'long', day: 'numeric', month: 'long' });
+      const lines = [
+        `⏰ باقي ساعتين على الإيفنت!`,
+        `🎪 ${tr(ev.title, 'ar') || tr(ev.title, 'en')}`,
+        `📅 ${dateFmt} · ${ev.start_time}${ev.end_time ? ` – ${ev.end_time}` : ''}`,
+        `══════════════════`,
+        `👥 عدد اللي حجزوا: ${s.total_people || 0} فرد (${s.bookings_count || 0} حجز)`,
+        ...(s.bookings_count > 0 ? [
+          s.paid_count ? `• ✅ مدفوع ومؤكد: ${s.paid_people} فرد (${s.paid_count} حجز)` : '',
+          s.pending_count ? `• 🧾 إيصال بانتظار المراجعة: ${s.pending_people} فرد (${s.pending_count} حجز)` : '',
+          s.onsite_count ? `• 💵 دفع في المكان: ${s.onsite_people} فرد (${s.onsite_count} حجز)` : '',
+          s.awaiting_count ? `• ⏳ لسه مارفعش الإيصال: ${s.awaiting_people} فرد (${s.awaiting_count} حجز)` : '',
+          s.total_dinners ? `• 🍽️ وجبات عشاء: ${s.total_dinners} وجبة` : '',
+        ] : ['مفيش حجوزات مسجلة حتى الآن.']),
+        ev.capacity ? `• السعة: ${s.total_people || 0} / ${ev.capacity} فرد` : '',
+      ].filter(Boolean);
+
+      const kb: Kb = [
+        [{ text: '📊 عرض كشف الحضور بالتفصيل', data: `rpt:v:${ev.id}:${d}` }],
+        [{ text: '🌐 فتح في الداشبورد', url: 'https://villalaylahostel.com/dashboard/events' }],
+      ];
+      await toAll(lines.join('\n'), kb);
+      sent++;
+    }
+  }
+
+  // 2) Legacy active collabs table
+  const collabs = await q<any>(`
+    SELECT id, title, partner_name, partners, event_date::text event_date, start_time, end_time, capacity
+    FROM collabs
+    WHERE active AND cancelled_at IS NULL
+      AND event_date IN ($1::date, $2::date)
+      AND start_time IS NOT NULL AND start_time ~ '^[0-9]{1,2}:[0-9]{2}$'
+      AND ((event_date::text || ' ' || start_time)::timestamp AT TIME ZONE 'Africa/Cairo')
+          BETWEEN now() + interval '15 minutes' AND now() + interval '122 minutes'
+  `, [today, tomorrow]);
+
+  for (const c of collabs) {
+    const claimed = await q<any>(
+      `INSERT INTO event_headcount_alerts(kind, ref_id, event_date) VALUES('collab', $1, $2) ON CONFLICT DO NOTHING RETURNING ref_id`,
+      [c.id, c.event_date]
+    );
+    if (!claimed.length) continue;
+
+    const s = (await q<any>(`
+      SELECT
+        count(*)::int AS rsvps_count,
+        COALESCE(SUM(people), 0)::int AS total_people,
+        COALESCE(SUM(CASE WHEN pay_status IN ('paid','verified','approved') THEN people ELSE 0 END), 0)::int AS paid_people,
+        COALESCE(SUM(CASE WHEN pay_status='submitted' THEN people ELSE 0 END), 0)::int AS submitted_people,
+        COALESCE(SUM(CASE WHEN pay_method='cash' THEN people ELSE 0 END), 0)::int AS cash_people,
+        COALESCE(SUM(CASE WHEN dinner THEN people ELSE 0 END), 0)::int AS total_dinners
+      FROM collab_rsvps
+      WHERE collab_id = $1 AND status = 'going'
+    `, [c.id]))[0] || {};
+
+    const pList = [c.partner_name, ...(Array.isArray(c.partners) ? c.partners.map((p: any) => p.name) : [])].filter(Boolean);
+    const pLabel = pList.length <= 1 ? (pList[0] ?? '') : `${pList.slice(0, -1).join(', ')} & ${pList[pList.length - 1]}`;
+    const dateFmt = dateLabel(c.event_date, 'ar', { weekday: 'long', day: 'numeric', month: 'long' });
+    const lines = [
+      `⏰ باقي ساعتين على الإيفنت!`,
+      `🎪 ${c.title?.ar || c.title?.en || 'فعالية'}${pLabel ? ` & ${pLabel}` : ''}`,
+      `📅 ${dateFmt} · ${c.start_time}${c.end_time ? ` – ${c.end_time}` : ''}`,
+      `══════════════════`,
+      `👥 عدد اللي حجزوا: ${s.total_people || 0} فرد (${s.rsvps_count || 0} حجز)`,
+      ...(s.rsvps_count > 0 ? [
+        s.paid_people ? `• ✅ مؤكد / مدفوع: ${s.paid_people} فرد` : '',
+        s.submitted_people ? `• 🧾 إيصال مرفوع: ${s.submitted_people} فرد` : '',
+        s.cash_people ? `• 💵 دفع في المكان: ${s.cash_people} فرد` : '',
+        s.total_dinners ? `• 🍽️ وجبات عشاء: ${s.total_dinners} وجبة` : '',
+      ] : ['مفيش حجوزات مسجلة حتى الآن.']),
+      c.capacity ? `• السعة: ${s.total_people || 0} / ${c.capacity} فرد` : '',
+    ].filter(Boolean);
+
+    const kb: Kb = [[{ text: '🌐 فتح حجوزات الفعالية', url: `https://villalaylahostel.com/dashboard/collabs/${c.id}` }]];
+    await toAll(lines.join('\n'), kb);
+    sent++;
+  }
+
+  return sent;
 }
 
 /** A new job / volunteer application from the website ("Join the team"). */
