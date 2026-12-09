@@ -6,6 +6,7 @@ import { VideoCover } from '../../../collabs/[id]/video-cover';
 import { RegularVideo } from '../../../collabs/[id]/regular-video';
 import { menuChoices } from '@/services/weekly-menu';
 import { upcomingDates } from '@/lib/event-dates';
+import { getWallets, walletOn } from '@/services/wallets';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
@@ -41,6 +42,7 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
   const why = isNew ? null : hiddenReason(e);
   const profitPer = Number(e.price_cents ?? 0) - Number(e.cost_per_attendee_cents ?? 0);
   const choices = await menuChoices();
+  const wallets = await getWallets();
   const meals = (e.meals ?? []).map((m: any) => ({ ...m, title: m.title ?? {}, points: m.points ?? {}, img: m.img ?? null, from: m.from ?? null, price_cents: m.price_cents ?? null }));
   const nextDates = isNew ? [] : upcomingDates(e, 30, new Date()).filter((d) => !(e.closed_dates ?? []).includes(d));
 
@@ -285,6 +287,15 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
           <Card title="Ticket price & Payment · طرق الدفع">
             <div className="space-y-3 text-sm">
               <p className="font-semibold text-slate-700">Payment methods shown to guests</p>
+              {!isNew && (() => {
+                // Visitors (and paid community tickets) can only book with InstaPay: say so when it can't be offered.
+                const own = !!(e.partner_instapay?.address || e.partner_instapay?.phone || e.partner_instapay?.link);
+                const main = walletOn(wallets, 'instapay');
+                const ticked = (e.pay_methods ?? []).includes('instapay');
+                const msg = !ticked ? 'InstaPay is not ticked: visitors can’t pay online, so the booking form sends them to WhatsApp instead.'
+                  : !own && !main ? 'InstaPay is ticked but there is no InstaPay account: write this event’s account below, or switch on the main one in Events → Payment accounts. Until then visitors are sent to WhatsApp to book.' : null;
+                return msg ? <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">⚠ {msg}</p> : null;
+              })()}
               <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="cash" defaultChecked={(e.pay_methods ?? []).includes('cash')} /> <span><b>Pay cash at the villa / event</b> (كاش عند الحضور)</span></label>
               <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="instapay" defaultChecked={(e.pay_methods ?? []).includes('instapay')} /> <span><b>InstaPay</b> (تحويل إنستاباي وإرفاق إيصال الدفع)</span></label>
               <label className="flex items-center gap-2"><input type="checkbox" name="payMethods" value="paymob" defaultChecked={(e.pay_methods ?? []).includes('paymob')} /> <span><b>Paymob</b> (card / wallet, ticket issued instantly)</span></label>
@@ -299,7 +310,7 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
                   <div><Lbl htmlFor="e-ipp">Phone number (رقم الموبايل)</Lbl><input id="e-ipp" name="partnerInstapayPhone" dir="ltr" inputMode="tel" defaultValue={e.partner_instapay?.phone ?? ''} placeholder="+20 1xx xxx xxxx" className={Input} /></div>
                   <div><Lbl htmlFor="e-ipl">Direct InstaPay link (رابط الدفع إن وُجد)</Lbl><input id="e-ipl" name="partnerInstapayLink" dir="ltr" defaultValue={e.partner_instapay?.link ?? ''} placeholder="https://ipn.eg/..." className={Input} /></div>
                 </div>
-                {(e.partner_instapay?.address || e.partner_instapay?.phone) ? <p className="text-xs font-semibold text-emerald-800">✓ InstaPay for this event goes to {e.partner_instapay?.name || 'this account'}. Empty the fields to use the main account.</p> : null}
+                {(e.partner_instapay?.address || e.partner_instapay?.phone || e.partner_instapay?.link) ? <p className="text-xs font-semibold text-emerald-800">✓ InstaPay for this event goes to {e.partner_instapay?.name || 'this account'}. Empty the fields to use the main account.</p> : null}
               </div>
 
               <div><Lbl htmlFor="e-dep">Deposit per ticket for InstaPay (EGP, optional)</Lbl>

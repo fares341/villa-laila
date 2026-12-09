@@ -162,7 +162,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
                 {walletMethods.includes('instapay') && (() => {
                   // InstaPay: the account (the partner's when the event has one), the amount, and the receipt upload.
                   const pi = ev.partner_instapay ?? {};
-                  const acct = pi.address || pi.phone ? { address: pi.address || '', phone: pi.phone || '', name: pi.name || '', link: pi.link || '' } : wallets.instapay;
+                  const acct = pi.address || pi.phone || pi.link ? { address: pi.address || '', phone: pi.phone || '', name: pi.name || '', link: pi.link || '' } : wallets.instapay;
                   return (
                     <form action={submitEventWalletAction} className="tk-pay-card tk-ipc">
                       <input type="hidden" name="lang" value={lang} /><input type="hidden" name="code" value={b.ticket_code} />

@@ -80,7 +80,7 @@ export async function saveWalletsAction(f: FormData) {
     if (address && !/^[a-z0-9._-]{2,40}@instapay$/.test(address)) throw new Error('The InstaPay address looks like name@instapay');
     if (phone && !/^01[0125]\d{8}$/.test(phone)) throw new Error('The mobile number should be an Egyptian number like 01012345678');
     if (link && !/^https:\/\/\S+$/i.test(link)) throw new Error('The payment link must start with https:// (from InstaPay → Share payment link)');
-    if (enabled && !address && !phone) throw new Error('To offer InstaPay, write the InstaPay address or the mobile number');
+    if (enabled && !address && !phone && !link) throw new Error('To offer InstaPay, write the InstaPay address, the mobile number or the payment link');
     const cur = await getWallets();
     await saveWallets({
       instapay: { address, phone, name: S(f, 'ipName').slice(0, 80), link, enabled },

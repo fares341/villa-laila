@@ -3,7 +3,7 @@ import type { PriceView } from './visitor-currency';
 import { addDays, todayLocal } from '@/lib/dates';
 import { scheduleLabel, timeLabel, dateLabel } from '@/lib/event-dates';
 import type { EventCard } from '@/components/events-section';
-import { tr, guestModeOf, guestUnitCents, type PublicEvent, type EventRow } from './events';
+import { tr, guestModeOf, guestUnitCents, communityModeOf, communityUnitCents, type PublicEvent, type EventRow } from './events';
 import { listCollabs, partnerNames } from './collabs';
 
 export function priceLabel(cents: number, currency: string, lang: string) {
@@ -38,6 +38,20 @@ export function guestPriceText(e: Pick<EventRow, 'guest_mode' | 'guest_price_cen
   return m === 'percent' ? (ar ? `خصم ${e.guest_discount_pct}% · ${money}` : `${e.guest_discount_pct}% off · ${money}`) : money;
 }
 
+/** The community discount (e.g. «I bring an instrument: EGP 100»), to show next to the visitor price. */
+export function communityPriceText(e: { community_name?: string | null; community_mode?: any; community_price_cents?: number | null; community_discount_pct?: number | null; price_cents: number; currency: string }, lang: string, view?: PriceView): { name: string; price: string } | null {
+  const name = (e.community_name ?? '').trim();
+  const m = communityModeOf(e as any);
+  if (!name || m === 'none') return null;
+  const ar = lang === 'ar';
+  if (m === 'free') return { name, price: ar ? 'مجانًا' : 'Free' };
+  if (m === 'pwyw') return { name, price: ar ? 'ادفع اللي تحبه' : 'Pay what you want' };
+  const c = communityUnitCents(e as any);
+  if (c == null) return null;
+  const money = view ? showPrice(c, e.currency, view, lang) : priceLabel(c, e.currency, lang);
+  return { name, price: m === 'percent' ? (ar ? `خصم ${e.community_discount_pct}% · ${money}` : `${e.community_discount_pct}% off · ${money}`) : money };
+}
+
 export function toEventCard(e: PublicEvent, lang: string, view?: PriceView): EventCard {
   const today = todayLocal();
   return {
@@ -53,6 +67,7 @@ export function toEventCard(e: PublicEvent, lang: string, view?: PriceView): Eve
     soldOut: !!e.soldOut,
     left: e.seatsLeftNext ?? null,
     guest: guestPriceText(e, lang, view),
+    community: communityPriceText(e, lang, view),
     // An event with partners is a collab event: «Collaboration» badge, partner names on the card.
     ...((e.partners ?? []).length ? { partner: partnerList(e.partners!) } : {}),
   };

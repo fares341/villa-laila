@@ -39,7 +39,7 @@ export async function saveWallets(v: Wallets) {
 /** A wallet is offered only when it has an account to send to, and only for EGP prices. */
 export function walletOn(w: Wallets, m: WalletMethod, currency?: string): boolean {
   if (currency && currency.toUpperCase() !== 'EGP') return false;
-  if (m === 'instapay') return w.instapay.enabled && !!(w.instapay.address || w.instapay.phone);
+  if (m === 'instapay') return w.instapay.enabled && !!(w.instapay.address || w.instapay.phone || w.instapay.link);
   return w.vodafone_cash.enabled && !!w.vodafone_cash.number;
 }
 

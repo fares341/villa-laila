@@ -110,14 +110,14 @@ export const eventPaymobOn = (currency?: string) => process.env.EVENT_PAYMOB ===
 /** The event's own InstaPay account (a partner's or any other), when it has one. */
 export const eventInstapay = (ev: { partner_instapay?: EventRow['partner_instapay'] | null }) => {
   const p = ev.partner_instapay ?? {};
-  return p.address || p.phone ? { address: p.address || '', phone: p.phone || '', name: p.name || '', link: p.link || '' } : null;
+  return p.address || p.phone || p.link ? { address: p.address || '', phone: p.phone || '', name: p.name || '', link: p.link || '' } : null;
 };
 
 export function liveMethods(ev: Pick<EventRow, 'pay_methods' | 'currency'> & { partner_instapay?: EventRow['partner_instapay'] | null }, w: Wallets): PayMethod[] {
   const egp = (ev.currency || 'EGP').toUpperCase() === 'EGP';
   // InstaPay is offered when the event is ticked for it and there is an account to send to: the event's own
   // (like collab pages), else the main one (Events → Payment accounts, switched on).
-  const instapayOk = egp && (!!eventInstapay(ev) || (w.instapay.enabled && !!(w.instapay.address || w.instapay.phone)));
+  const instapayOk = egp && (!!eventInstapay(ev) || (w.instapay.enabled && !!(w.instapay.address || w.instapay.phone || w.instapay.link)));
   // Vodafone Cash is no longer offered (owner, Oct 2026); old bookings paid that way still show as such.
   // Card (Paymob) only when EVENT_PAYMOB=1 (owner, Nov 2026: Paymob goes live later; until then pay at the villa).
   const live = ev.pay_methods.filter((m) => (m === 'paymob' ? eventPaymobOn(ev.currency) : m === 'instapay' ? instapayOk : m === 'cash'));
@@ -228,9 +228,11 @@ export async function createEventBooking(input: EventBookingInput) {
     const ev = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE slug=$1 AND active`, [input.slug])).rows[0] as EventRow | undefined;
     if (!ev) throw new BookingError('NOT_FOUND', 'event');
     if (!isBookableDate(ev, input.date)) throw new BookingError('INVALID_DATES');
-    // Only hostel guests or community guests may pay at the villa; everyone else pays by InstaPay (see methodsFor).
-    // Free / pay-what-you-want events: visitors may pay at the villa too (nothing fixed to send online).
-    const isSpecial = !!input.isHotelGuest || !!input.isCommunityGuest || ev.price_mode === 'free' || ev.price_mode === 'pwyw';
+    // Hostel guests may pay at the villa; everyone else pays by InstaPay (see methodsFor).
+    // A community discount (e.g. «I bring an instrument») follows the event's payment settings like a normal ticket;
+    // only a free / pay-what-you-want one (nothing fixed to send) is paid at the villa. Same for free / pwyw events.
+    const communityAtVilla = !!input.isCommunityGuest && !!ev.community_name && ['free', 'pwyw'].includes(communityModeOf(ev));
+    const isSpecial = !!input.isHotelGuest || communityAtVilla || ev.price_mode === 'free' || ev.price_mode === 'pwyw';
     if (!methodsFor(liveMethods(ev, wallets), isSpecial).includes(input.payMethod)) throw new BookingError('INVALID_INPUT', 'pay_method');
 
     let optionKey: string | null = null;
@@ -324,7 +326,7 @@ export async function createEventBooking(input: EventBookingInput) {
       if (slot != null && st[dayKey(input.date, 'breakfast', slot)]) throw new BookingError('INVALID_INPUT', 'meal_off');
     }
     const total = (unit + dinnerEach + addonEach) * qty;
-    const status = input.payMethod === 'cash' || total === 0 || isGuest || isCommunity ? 'pay_on_site' : 'awaiting_payment';
+    const status = input.payMethod === 'cash' || total === 0 || isGuest || (isCommunity && communityAtVilla) ? 'pay_on_site' : 'awaiting_payment';
     // Deposit events: InstaPay / Vodafone Cash ask only the deposit now; the rest is paid at the villa (POS).
     const deposit = !isGuest && !isCommunity && ev.deposit_cents && (input.payMethod === 'instapay' || input.payMethod === 'vodafone_cash') ? Math.min(total, Number(ev.deposit_cents) * qty) : null;
     const holdMin = status === 'awaiting_payment' ? HOLD_MIN[input.payMethod] : null;

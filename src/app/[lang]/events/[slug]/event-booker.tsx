@@ -157,7 +157,7 @@ export function EventBooker(props: {
       const when = chosen ? `${chosen.label} (${date})` : date;
       const payLabel = method === 'cash' ? (ar ? 'كاش في المكان' : 'Cash at the villa')
         : method === 'instapay' ? 'InstaPay'
-        : method === 'vodafone_cash' ? (ar ? 'فودافون كاش' : 'Vodafone Cash') : method;
+        : method === 'vodafone_cash' ? (ar ? 'فودافون كاش' : 'Vodafone Cash') : method || (ar ? 'نتفق عليها' : 'to agree');
       const lines = (ar ? [
         'مرحباً فيلا ليلى 👋',
         'أرغب في تأكيد حجز فعالية:',
@@ -193,6 +193,9 @@ export function EventBooker(props: {
     };
 
     setFormErr(null);
+    // No payment method can be offered right now (e.g. InstaPay has no account): the booking goes to the villa on
+    // WhatsApp with all its details, instead of a «check your details» dead end.
+    if (!shownMethods.length) { window.location.href = buildFallbackWa(); return; }
     try {
       const res = await fetch('/api/events/book', {
         method: 'POST',
@@ -245,7 +248,10 @@ export function EventBooker(props: {
 
   // Hostel & community guests may pay at the villa (cash or instapay); everyone else pays by InstaPay.
   // Free / pay what you want for visitors too: nothing to send online, it is paid at the villa.
-  const isSpecialGuest = hotelGuest || communityGuest || visitorMode !== 'fixed';
+  // A community discount with a price (fixed / percent) pays like a normal ticket (the event's methods, InstaPay with receipt);
+  // only a free / pay-what-you-want community discount is paid at the villa.
+  const communityAtVilla = communityGuest && (communityMode === 'free' || communityMode === 'pwyw');
+  const isSpecialGuest = hotelGuest || communityAtVilla || visitorMode !== 'fixed';
   const shownMethods = methodsFor(methods, isSpecialGuest) as Method[];
   const [method, setMethod] = useState<Method>(shownMethods[0] ?? methods[0]);
   useEffect(() => { if (shownMethods.length) setMethod(shownMethods[0]); }, [hotelGuest, communityGuest, visitorMode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -281,7 +287,7 @@ export function EventBooker(props: {
   const total = (unit + dinnerEach + addonEach) * n;
   const grand = total + (pwyw ?? 0);
   // Deposit events: only the deposit is sent now by InstaPay / Vodafone Cash; the rest is paid at the villa.
-  const deposit = !hotelGuest && !communityGuest && depositCents && (method === 'instapay' || method === 'vodafone_cash') ? Math.min(total, depositCents * Math.min(qty, maxQty)) : null;
+  const deposit = !hotelGuest && !communityAtVilla && depositCents && (method === 'instapay' || method === 'vodafone_cash') ? Math.min(total, depositCents * Math.min(qty, maxQty)) : null;
   const chosen = useMemo(() => dates.find((d) => d.date === date), [dates, date]);
   // Weekly menu: the dishes of the chosen date's weekday (0 = Sunday).
   const dayMeal = date ? menu[new Date(date + 'T12:00:00Z').getUTCDay()] ?? null : null;
@@ -594,7 +600,7 @@ export function EventBooker(props: {
             {(() => {
               // The booking waits for the money (visitor at a fixed price): the account, the amount and the receipt.
               // Villa / community guests and free / pay-what-you-want bookings pay at the villa, so only the account is shown.
-              const awaits = !hotelGuest && !communityGuest && visitorMode === 'fixed' && total > 0;
+              const awaits = !hotelGuest && !communityAtVilla && visitorMode === 'fixed' && total > 0;
               const w = props.wallets?.instapay;
               return (
                 <InstapayCard ar={ar} amount={fmt(deposit ?? (total + (pwyw ?? 0)), currency, ar)}

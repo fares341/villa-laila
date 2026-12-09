@@ -7,7 +7,7 @@ import { InstapayCard } from '@/components/instapay-card';
 export function InstapaySettings({ initial, waiting }: { initial: { address: string; phone: string; name: string; link: string; enabled: boolean }; waiting: number }) {
   const [v, setV] = useState(initial);
   const put = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
-  const ready = !!(v.address.trim() || v.phone.trim());
+  const ready = !!(v.address.trim() || v.phone.trim() || /^https:\/\//i.test(v.link.trim()));
   const live = v.enabled && ready;
   const inp = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-violet-600 focus:outline-none focus:ring-2 focus:ring-violet-200';
   return (

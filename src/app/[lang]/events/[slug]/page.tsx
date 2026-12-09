@@ -25,6 +25,7 @@ import { communityLink } from '@/services/settings';
 import { WaGroup } from '@/components/wa-group';
 import { ogImages, eventShareImage } from '@/lib/og';
 import { visibleOptions } from '@/services/events';
+import { communityPriceText } from '@/services/event-view';
 import { currentUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
 import { toEventCard } from '@/services/event-view';
@@ -225,6 +226,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <div className="evd-price"><dt>{isAr ? 'السعر' : 'Price'}</dt><dd>
                 <span className="evd-pr-row"><b dir="ltr">{visitorPrice(ev.price_cents)}</b> <small>{guestNote ? (isAr ? '/ للزوار من بره' : '/ visitors') : vMode !== 'fixed' ? '' : isAr ? '/ للشخص' : '/ person'}</small></span>
                 {guestNote && <span className="evd-pr-row evd-pr-guest"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 10.5 12 3l9 7.5V21H3z" /><path d="M9 21v-6h6v6" /></svg>{isAr ? 'نزلاء فيلا ليلى: ' : 'Villa Layla guests: '}<b>{guestNote}</b></span>}
+                {(() => { const cm = communityPriceText(ev, lang, view); return cm ? <span className="evd-pr-row evd-pr-com"><b>{cm.price}</b> <small>/ {cm.name}</small></span> : null; })()}
                 {priceNote && <span className="evd-pr-row evd-pr-note">{priceNote}</span>}
               </dd></div>
               <div className="evd-where-row"><dt>{isAr ? 'المكان' : 'Where'}</dt><dd className="evd-where">
@@ -339,7 +341,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <EventBooker
                 questions={(ev.questions ?? []).map((qn) => ({ id: qn.id, label: isAr ? qn.label.ar || qn.label.en : qn.label.en || qn.label.ar, type: qn.type, required: qn.required, options: qn.options.map((o) => ({ value: o.en || o.ar, label: isAr ? o.ar || o.en : o.en || o.ar })) }))}
                 visitorMode={vMode}
-                instapayTo={pi.address || pi.phone ? (pi.name || (ev.partners ?? [])[0]?.name || null) : null}
+                instapayTo={pi.address || pi.phone || pi.link ? (pi.name || (ev.partners ?? [])[0]?.name || null) : null}
                 hasBreakfastPair={breakfasts.length > 0 && !bfAddonRow}
                 pairAddonId={breakfasts.length > 0 && bfAddonRow ? bfAddonRow.id : null}
                 pairNa={bfAddonRow ? bfNa : {}}
@@ -366,7 +368,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                 methods={ev.methods}
                 wallets={{
                   // InstaPay goes to the partner when the event has their details.
-                  instapay: pi.address || pi.phone
+                  instapay: pi.address || pi.phone || pi.link
                     ? { address: pi.address || '', phone: pi.phone || '', name: pi.name || '', link: pi.link || '' }
                     : { address: wallets.instapay.address, phone: wallets.instapay.phone, name: wallets.instapay.name, link: wallets.instapay.link },
                   vodafone_cash: { number: wallets.vodafone_cash.number, name: wallets.vodafone_cash.name },

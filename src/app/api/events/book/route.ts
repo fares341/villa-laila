@@ -63,8 +63,11 @@ export async function POST(req: NextRequest) {
     }
 
     const v = p.data;
-    const isGuest = v.hotelGuest === true || v.hotelGuest === 'on' || v.hotelGuest === 'true';
-    const isCommunity = v.communityGuest === true || v.communityGuest === 'on' || v.communityGuest === 'true';
+    // A ticked box arrives as true, 'on', 'true' or '1' (the form sends communityGuest=1): all mean yes.
+    // ('1' was not accepted before, so community tickets were saved at the full visitor price.)
+    const yes = (x: unknown) => x === true || x === 'on' || x === 'true' || x === '1';
+    const isGuest = yes(v.hotelGuest);
+    const isCommunity = yes(v.communityGuest);
     const isDinner = v.dinner === true || v.dinner === 'on' || v.dinner === 'true';
 
     // Pay what you want (villa guests, a community, or every visitor when the event says so): the amount they write.

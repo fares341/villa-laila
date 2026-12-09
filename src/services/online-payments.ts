@@ -165,7 +165,7 @@ export async function submitEventWalletProof(ticketCode: string, method: WalletM
   if (!['awaiting_payment', 'pending_verification'].includes(b.status)) throw new BookingError('BAD_STATE');
   // The event's own InstaPay account counts too (the main one may be off).
   const own = method === 'instapay' ? (await q<any>(`SELECT partner_instapay p FROM events WHERE id=$1`, [b.event_id]))[0]?.p : null;
-  if (!(own && (own.address || own.phone)) && !walletOn(await getWallets(), method, b.currency)) throw new BookingError('INVALID_INPUT', 'wallet_off');
+  if (!(own && (own.address || own.phone || own.link)) && !walletOn(await getWallets(), method, b.currency)) throw new BookingError('INVALID_INPUT', 'wallet_off');
   const id = await tx(async (c) => {
     await c.query(`UPDATE online_payments SET status='rejected', updated_at=now() WHERE event_booking_id=$1 AND provider IN ('instapay','vodafone_cash') AND status='submitted'`, [b.id]);
     const op = (await c.query(`INSERT INTO online_payments(merchant_ref,kind,event_booking_id,provider,amount_cents,currency,status,payer_name,payer_reference,proof,proof_mime)

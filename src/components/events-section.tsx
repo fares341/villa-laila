@@ -23,6 +23,8 @@ export type EventCard = {
   hl?: boolean;
   /** What villa guests pay ("Free", "Pay what you want", "30% off · EGP 140"); shown under the visitor price. */
   guest?: string | null;
+  /** The community discount ({name: «I bring an instrument», price: «EGP 100»}), shown under the visitor price. */
+  community?: { name: string; price: string } | null;
 };
 
 const ic = {
@@ -89,6 +91,7 @@ export function EventsSection({ lang, events, heading = 'h2', limit, head, id = 
                     <small>{e.partner ? (isAr ? 'الدخول' : 'Entry') : e.guest ? (isAr ? 'للزوار من بره' : 'Visitors') : isAr ? 'للشخص' : 'Per person'}</small>
                     <b className="num" dir="ltr">{e.price}</b>
                     {e.guest && <small className="ev-guest">{isAr ? 'نزلاء الفيلا: ' : 'Villa guests: '}<b>{e.guest}</b></small>}
+                    {e.community && <small className="ev-guest ev-com">{e.community.name}: <b>{e.community.price}</b></small>}
                   </div>
                   {e.soldOut ? (
                     <span className="btn btn-line btn-sm" aria-disabled="true">{isAr ? 'نفدت التذاكر' : 'Sold out'}</span>

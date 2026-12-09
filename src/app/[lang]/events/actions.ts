@@ -48,7 +48,7 @@ export async function bookEventAction(formData: FormData) {
   if (!p.success) return back('invalid_input');
   const v = p.data;
   const isGuest = v.hotelGuest === 'on';
-  const isCommunity = v.communityGuest === 'on';
+  const isCommunity = v.communityGuest === 'on' || v.communityGuest === '1' || v.communityGuest === 'true';
   // Hostel or community guest: how much they want to pay for the tickets (whole pounds), required when ticked.
   let pwywOfferCents: number | null = null;
   {

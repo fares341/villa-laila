@@ -2256,3 +2256,8 @@ a.cbx-brand:hover { transform: translateY(-2px); }
 }
 @media (max-width: 640px) { .cbx-logos { justify-content: center; } .cbx-hero .evd-hero-in { padding-top: 18px; } }
 .tk-dl { order: -1; }
+/* The community discount next to the visitor price (cards, calendar, event page) */
+.eb-dp-com small { color: var(--color-text-secondary); }
+.eb-dp-com b { color: #047857; }
+.ev-com b { color: #047857; }
+.evd-pr-com b { color: #047857; }
