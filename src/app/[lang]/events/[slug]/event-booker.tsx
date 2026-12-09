@@ -648,19 +648,23 @@ export function EventBooker(props: {
         </div>
         {formErr && <p role="alert" className="form-msg evb-err">{formErr}</p>}
         <Submit
-          label={method === 'paymob' ? (ar ? 'ادفع واحصل على التذكرة' : 'Pay & get ticket') : (ar ? 'تأكيد الحجز عبر واتساب' : 'Confirm booking on WhatsApp')}
-          busy={ar ? 'جارٍ تحويلك لواتساب…' : 'Connecting to WhatsApp…'}
+          label={!shownMethods.length ? (ar ? 'احجز عن طريق واتساب' : 'Book on WhatsApp')
+            : method === 'paymob' ? (ar ? 'ادفع واحصل على التذكرة' : 'Pay & get ticket')
+            : method === 'instapay' ? (ar ? 'احجز وابعت الإيصال' : 'Book & send the receipt')
+            : (ar ? 'أكّد الحجز' : 'Confirm booking')}
+          busy={!shownMethods.length ? (ar ? 'جارٍ تحويلك لواتساب…' : 'Opening WhatsApp…') : (ar ? 'بنسجّل حجزك…' : 'Booking…')}
           loading={submitting}
         />
       </div>
-      {method !== 'paymob' && (
-        <p className="evb-fine evb-wa-note">
-          {ar ? 'بعد التأكيد يتسجل حجزك وتتحول لمحادثة واتساب الفيلا ' : 'Your booking is saved and you are taken to the villa’s WhatsApp '}
-          (<bdi dir="ltr">+20 104 055 1515</bdi>)
-          {ar ? ' والرسالة جاهزة ببياناتك، اضغط إرسال فقط.' : ' with a ready message — just press send.'}
-        </p>
-      )}
-      <p className="evb-fine">{ar ? 'بالضغط على تأكيد الحجز توافق على سياسات فيلا ليلى. تذكرتك ورابطها بيوصلوك في رسالة واتساب.' : 'By booking you agree to Villa Layla’s policies. Your ticket link is in the WhatsApp message.'}</p>
+      {/* What happens next: the ticket with its QR opens right away (WhatsApp only when no payment can be offered). */}
+      <p className="evb-fine evb-wa-note">
+        {!shownMethods.length
+          ? (ar ? 'هتتحول لواتساب الفيلا والرسالة جاهزة ببياناتك، اضغط إرسال فقط.' : 'You are taken to the villa’s WhatsApp with a ready message: just press send.')
+          : method === 'instapay'
+            ? (ar ? 'بعد الحجز تفتحلك تذكرتك بالكيو آر على طول، وبنأكدها أول ما نراجع الإيصال.' : 'Your ticket with its QR opens right after booking; we confirm it as soon as the receipt is checked.')
+            : (ar ? 'بعد الحجز تفتحلك تذكرتك بالكيو آر على طول، اعرضها على الباب.' : 'Your ticket with its QR opens right after booking: show it at the door.')}
+      </p>
+      <p className="evb-fine">{ar ? 'بالحجز توافق على سياسات فيلا ليلى. لو عندك سؤال كلمنا على واتساب ' : 'By booking you agree to Villa Layla’s policies. Questions? WhatsApp us on '}<bdi dir="ltr">+20 104 055 1515</bdi>.</p>
     </form>
   );
 }

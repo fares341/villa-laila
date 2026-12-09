@@ -17,6 +17,7 @@ export function InstapayCard({ ar, amount, address, phone, name, link, to, uploa
 }) {
   const [copied, setCopied] = useState('');
   const [note, setNote] = useState('');
+  const [fileName, setFileName] = useState('');
   const L = (en: string, a: string) => (ar ? a : en);
   const who = to || name || L('Villa Layla', 'فيلا ليلى');
   const copy = async (v: string, k: string) => {
@@ -51,7 +52,12 @@ export function InstapayCard({ ar, amount, address, phone, name, link, to, uploa
       {upload && (
         <div className="ipx-proof">
           <label htmlFor="ipx-proof">{L('Transfer receipt screenshot', 'صورة إيصال التحويل')}{uploadRequired ? ' *' : ''}</label>
-          <input id="ipx-proof" name="proof" type="file" accept="image/*,application/pdf" required={uploadRequired} onChange={(e) => { void pick(e.currentTarget); }} />
+          {/* The browser's own file button speaks the browser's language (e.g. «Datei auswählen»): ours speaks the page's. */}
+          <span className="ipx-file">
+            <input id="ipx-proof" name="proof" type="file" accept="image/*,application/pdf" required={uploadRequired} onChange={(e) => { setFileName(e.currentTarget.files?.[0]?.name ?? ''); void pick(e.currentTarget); }} />
+            <span className="ipx-file-btn" aria-hidden>{L('Choose photo', 'اختار الصورة')}</span>
+            <span className="ipx-file-name" aria-hidden>{fileName || L('No file chosen', 'لسه ما اخترتش صورة')}</span>
+          </span>
           <small>{note || (uploadRequired
             ? L('Please attach the screenshot to confirm your ticket.', 'يرجى إرفاق لقطة شاشة للإيصال لتأكيد التذكرة.')
             : L('You can also send it later from your ticket page.', 'ممكن كمان تبعته بعدين من صفحة التذكرة.'))}</small>

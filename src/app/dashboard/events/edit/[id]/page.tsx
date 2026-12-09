@@ -175,18 +175,8 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
         </div>
 
         <div className="space-y-5">
-          <Card title="Price, cost & capacity">
-            <div className="mb-3">
-              <Lbl>Visitor price type · نوع السعر للزوار</Lbl>
-              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="fixed" defaultChecked={(e.price_mode ?? 'fixed') === 'fixed'} /> Fixed price</label>
-                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="free" defaultChecked={e.price_mode === 'free'} /> Free</label>
-                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="pwyw" defaultChecked={e.price_mode === 'pwyw'} /> Pay what you want (they write the amount)</label>
-              </div>
-              <p className="mt-1 text-xs text-slate-500">Free and pay what you want: the booking is paid at the villa (POS); the price below is ignored for visitors.</p>
-            </div>
+          <Card title="Cost & capacity · التكلفة والأماكن">
             <div className="grid grid-cols-2 gap-3">
-              <div><Lbl htmlFor="e-p">Visitor price (not staying at the villa), EGP</Lbl><input id="e-p" name="price" type="number" min={0} step="0.01" required defaultValue={v(e.price_cents)} className={Input} /></div>
               <div><Lbl htmlFor="e-c">Cost per attendee (EGP)</Lbl><input id="e-c" name="cost" type="number" min={0} step="0.01" defaultValue={v(e.cost_per_attendee_cents)} className={Input} /></div>
               <div><Lbl htmlFor="e-cap">Capacity per date</Lbl><input id="e-cap" name="capacity" type="number" min={1} placeholder="Unlimited" defaultValue={e.capacity ?? ''} className={Input} /></div>
             </div>
@@ -286,6 +276,15 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
           </Card>
           <Card title="Ticket price & Payment · طرق الدفع">
             <div className="space-y-3 text-sm">
+              {/* Same order as the collab editor: price mode → price → payment methods → InstaPay details. */}
+              <div className="space-y-2">
+                <p className="font-semibold text-slate-700">Price mode · نوع السعر</p>
+                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="free" defaultChecked={e.price_mode === 'free'} /> Free</label>
+                <label className="flex items-start gap-2"><input type="radio" name="priceMode" value="pwyw" defaultChecked={e.price_mode === 'pwyw'} className="mt-1" /> <span>Pay what you want (the guest writes the amount)</span></label>
+                <label className="flex items-center gap-2"><input type="radio" name="priceMode" value="fixed" defaultChecked={(e.price_mode ?? 'fixed') === 'fixed'} /> Fixed price</label>
+              </div>
+              <div><Lbl htmlFor="e-p">Price per ticket, EGP (fixed price; for pay what you want it is the suggested amount)</Lbl><input id="e-p" name="price" type="number" min={0} step="0.01" required defaultValue={v(e.price_cents)} className={Input} /></div>
+              <hr className="border-cocoa-100" />
               <p className="font-semibold text-slate-700">Payment methods shown to guests</p>
               {!isNew && (() => {
                 // Visitors (and paid community tickets) can only book with InstaPay: say so when it can't be offered.
