@@ -38,7 +38,11 @@ export function guestPriceText(e: Pick<EventRow, 'guest_mode' | 'guest_price_cen
   return m === 'percent' ? (ar ? `خصم ${e.guest_discount_pct}% · ${money}` : `${e.guest_discount_pct}% off · ${money}`) : money;
 }
 
-/** The community discount (e.g. «I bring an instrument: EGP 100»), to show next to the visitor price. */
+/** The «price / entry note» the team writes on the event (e.g. «musicians: EGP 100»), in the page's language. Shown next to the price on cards and on the event page. */
+export const priceNoteText = (e: { price_note?: { ar?: string; en?: string } | null }, lang: string) =>
+  ((lang === 'ar' ? e.price_note?.ar || e.price_note?.en : e.price_note?.en || e.price_note?.ar) || '').trim() || null;
+
+/** The community discount (e.g. «I bring an instrument: EGP 100»). Not shown on cards / page any more (owner: the name stays on the booking checkbox only). */
 export function communityPriceText(e: { community_name?: string | null; community_mode?: any; community_price_cents?: number | null; community_discount_pct?: number | null; price_cents: number; currency: string }, lang: string, view?: PriceView): { name: string; price: string } | null {
   const name = (e.community_name ?? '').trim();
   const m = communityModeOf(e as any);
@@ -67,7 +71,7 @@ export function toEventCard(e: PublicEvent, lang: string, view?: PriceView): Eve
     soldOut: !!e.soldOut,
     left: e.seatsLeftNext ?? null,
     guest: guestPriceText(e, lang, view),
-    community: communityPriceText(e, lang, view),
+    note: priceNoteText(e as any, lang),
     // An event with partners is a collab event: «Collaboration» badge, partner names on the card.
     ...((e.partners ?? []).length ? { partner: partnerList(e.partners!) } : {}),
   };

@@ -78,7 +78,7 @@ export function EventsBoard({ lang, board, heading = 'h2', id = 'events', commun
                           <small>{ar ? 'للنزلاء: ' : 'Guests: '}</small>
                           <b>{d.guestPrice || d.price}</b>
                         </span>
-                        {d.community && <><span className="eb-dp-sep">·</span><span className="eb-dp-com"><small>{d.community.name}: </small><b>{d.community.price}</b></span></>}
+                        {d.note && <><span className="eb-dp-sep">·</span><span className="eb-dp-com">{d.note}</span></>}
                       </div>
                     </span>
                     <span className="eb-go"><Arrow /></span>
@@ -146,7 +146,7 @@ export function EventsBoard({ lang, board, heading = 'h2', id = 'events', commun
                         <span className="eb-dprices">
                           <span className="eb-dp-vis"><small>{ar ? 'لغير النزلاء: ' : 'Visitors: '}</small><b>{it.price}</b></span>
                           {it.guestPrice && <><span className="eb-dp-sep">·</span><span className="eb-dp-gst"><small>{ar ? 'للنزلاء: ' : 'Guests: '}</small><b>{it.guestPrice}</b></span></>}
-                          {it.community && <><span className="eb-dp-sep">·</span><span className="eb-dp-com"><small>{it.community.name}: </small><b>{it.community.price}</b></span></>}
+                          {it.note && <><span className="eb-dp-sep">·</span><span className="eb-dp-com">{it.note}</span></>}
                         </span>
                       </span>
                       <span className="eb-go"><Arrow /></span>

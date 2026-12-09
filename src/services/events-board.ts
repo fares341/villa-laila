@@ -1,12 +1,12 @@
 import { todayLocal } from '@/lib/dates';
 import { scheduleLabel, timeLabel, dateLabel, upcomingDates } from '@/lib/event-dates';
 import { tr, listPublicEvents, type PublicEvent } from './events';
-import { collabCards, priceLabel, guestPriceText, partnerList, visitorPriceLabel, communityPriceText } from './event-view';
+import { collabCards, priceLabel, guestPriceText, partnerList, visitorPriceLabel, priceNoteText } from './event-view';
 
 export type DailyIcon = 'pool' | 'breakfast' | 'dinner' | 'star';
-export type DailyCard = { slug: string; title: string; image: string | null; schedule: string; time: string; href: string; icon: DailyIcon; price: string; guestPrice: string | null; community?: { name: string; price: string } | null };
+export type DailyCard = { slug: string; title: string; image: string | null; schedule: string; time: string; href: string; icon: DailyIcon; price: string; guestPrice: string | null; note?: string | null };
 /** One event on one date of the calendar. kind: a one-off event, a repeating one, or a collab. */
-export type CalItem = { date: string; title: string; time: string; image: string | null; href: string; kind: 'event' | 'weekly' | 'collab'; partner?: string; soldOut?: boolean; icon: DailyIcon; price: string; guestPrice: string | null; community?: { name: string; price: string } | null };
+export type CalItem = { date: string; title: string; time: string; image: string | null; href: string; kind: 'event' | 'weekly' | 'collab'; partner?: string; soldOut?: boolean; icon: DailyIcon; price: string; guestPrice: string | null; note?: string | null };
 export type EventsBoard = { daily: DailyCard[]; items: CalItem[]; today: string };
 
 const isDaily = (e: PublicEvent) => e.daily ?? (e.recurrence === 'daily' || (e.recurrence === 'weekly' && (e.weekdays ?? []).length >= 5));
@@ -34,14 +34,14 @@ export async function eventsBoard(lang: string): Promise<EventsBoard> {
     if (isDaily(e)) {
       const price = visitorPriceLabel({ ...e, price_cents: Number(e.price_cents), currency: e.currency || 'EGP' }, lang);
       const guestPrice = guestPriceText(e, lang);
-      daily.push({ slug: e.slug, title, image: e.image, schedule: scheduleLabel(e, lang, (d) => dateLabel(d, lang)), time, href: `/${lang}/events/${e.slug}`, icon: iconOf(e), price, guestPrice, community: communityPriceText(e as any, lang) });
+      daily.push({ slug: e.slug, title, image: e.image, schedule: scheduleLabel(e, lang, (d) => dateLabel(d, lang)), time, href: `/${lang}/events/${e.slug}`, icon: iconOf(e), price, guestPrice, note: priceNoteText(e as any, lang) });
       continue;
     }
     const price = Number(e.price_cents) > 0 || e.price_mode === 'pwyw' ? visitorPriceLabel({ ...e, price_cents: Number(e.price_cents), currency: e.currency || 'EGP' }, lang) : (lang === 'ar' ? 'مجانًا' : 'Free');
     const guestPrice = guestPriceText(e, lang);
     for (const d of upcomingDates(e, 120, new Date(), 122)) {
       const withPartners = (e.partners ?? []).length > 0;
-      items.push({ date: d, title, time, image: e.image, href: `/${lang}/events/${e.slug}?date=${d}#book`, kind: withPartners ? 'collab' : e.recurrence === 'once' ? 'event' : 'weekly', partner: withPartners ? partnerList(e.partners!) : undefined, soldOut: d === e.nextDate ? false : undefined, icon: iconOf(e), price, guestPrice, community: communityPriceText(e as any, lang) });
+      items.push({ date: d, title, time, image: e.image, href: `/${lang}/events/${e.slug}?date=${d}#book`, kind: withPartners ? 'collab' : e.recurrence === 'once' ? 'event' : 'weekly', partner: withPartners ? partnerList(e.partners!) : undefined, soldOut: d === e.nextDate ? false : undefined, icon: iconOf(e), price, guestPrice, note: priceNoteText(e as any, lang) });
     }
   }
   for (const { card, date } of await collabCards(lang).catch(() => [])) {

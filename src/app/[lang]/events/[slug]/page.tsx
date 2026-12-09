@@ -25,7 +25,6 @@ import { communityLink } from '@/services/settings';
 import { WaGroup } from '@/components/wa-group';
 import { ogImages, eventShareImage } from '@/lib/og';
 import { visibleOptions } from '@/services/events';
-import { communityPriceText } from '@/services/event-view';
 import { currentUser } from '@/lib/auth';
 import { can } from '@/lib/permissions';
 import { toEventCard } from '@/services/event-view';
@@ -226,8 +225,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <div className="evd-price"><dt>{isAr ? 'السعر' : 'Price'}</dt><dd>
                 <span className="evd-pr-row"><b dir="ltr">{visitorPrice(ev.price_cents)}</b> <small>{guestNote ? (isAr ? '/ للزوار من بره' : '/ visitors') : vMode !== 'fixed' ? '' : isAr ? '/ للشخص' : '/ person'}</small></span>
                 {guestNote && <span className="evd-pr-row evd-pr-guest"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 10.5 12 3l9 7.5V21H3z" /><path d="M9 21v-6h6v6" /></svg>{isAr ? 'نزلاء فيلا ليلى: ' : 'Villa Layla guests: '}<b>{guestNote}</b></span>}
-                {(() => { const cm = communityPriceText(ev, lang, view); return cm ? <span className="evd-pr-row evd-pr-com"><b>{cm.price}</b> <small>/ {cm.name}</small></span> : null; })()}
-                {priceNote && <span className="evd-pr-row evd-pr-note">{priceNote}</span>}
+                                {priceNote && <span className="evd-pr-row evd-pr-note">{priceNote}</span>}
               </dd></div>
               <div className="evd-where-row"><dt>{isAr ? 'المكان' : 'Where'}</dt><dd className="evd-where">
                 <span>{address}</span>
