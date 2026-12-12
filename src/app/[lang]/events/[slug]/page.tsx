@@ -108,7 +108,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   // A breakfast event added the same day (e.g. Pool Day + Poolside Breakfast): its breakfast cards are shown here,
   // with its own prices, and clicking one adds that breakfast to the booking.
   const isBfRow = (x: { slug: string; title: any }) => /breakfast|فطار|فطور/i.test(`${x.slug} ${tr(x.title, 'en')} ${tr(x.title, 'ar')}`);
-  const addonRows = (ev.addon_event_ids ?? []).length ? (await listPublicEvents()).filter((x) => (ev.addon_event_ids ?? []).includes(x.id)) : [];
+  const addonRows = (ev.addon_event_ids ?? []).length ? (await listPublicEvents()).filter((x) => !x.coming_soon && (ev.addon_event_ids ?? []).includes(x.id)) : [];
   const bfAddonRow = !isBreakfastEvent ? addonRows.find(isBfRow) ?? null : null;
   const allOpts = bfAddonRow ? bfAddonRow.options ?? [] : ev.options ?? [];
   const pairAll = (bfAddonRow || menuKind === 'breakfast' || isBreakfastEvent) ? await breakfastPair() : [];

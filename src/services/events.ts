@@ -58,6 +58,8 @@ export type EventRow = Schedule & {
   accent?: string | null;
   /** Inside cover (top of the page; image is the outside cover on cards and shared links), video cover, a video under the description, photo strip. */
   inner_cover?: string | null; cover_video?: string | null; regular_video?: string | null; photos?: string[];
+  /** «Coming Soon»: shown on the website as its cover + a Coming Soon badge only; page closed, no booking. */
+  coming_soon?: boolean;
   /** Meals of the night (like collab pages): from the weekly menu or its own (photo, name, points, price). */
   meals?: { title: { ar?: string; en?: string }; points: { ar?: string; en?: string }; img: string | null; from?: string | null; price_cents?: number | null }[];
 };
@@ -167,7 +169,7 @@ export async function listPublicEvents(): Promise<PublicEvent[]> {
 
 /** preview: staff may open an event that is hidden from the website (the page says so and booking is off). */
 export async function getPublicEvent(slug: string, preview = false): Promise<PublicEvent | null> {
-  const r = (await q<EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE slug=$1 AND (active OR $2)`, [slug, preview]))[0];
+  const r = (await q<EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE slug=$1 AND ((active AND NOT coming_soon) OR $2)`, [slug, preview]))[0];
   return r ? toPublic(r, await getWallets()) : null;
 }
 
@@ -176,7 +178,7 @@ export type EventQuestion = { id: string; label: { ar: string; en: string }; typ
 
 export const EVENT_COLS = `id, slug, title, summary, description, includes, image, price_cents, guest_price_cents, deposit_cents, dinner_cents, currency, start_time, end_time, recurrence, weekdays,
   once_date, ends_on, capacity, options, pay_methods, note, active, sort_order, cost_per_attendee_cents, kind, guest_mode, guest_discount_pct, community_name, community_mode, community_price_cents, community_discount_pct, address, map_url, whatsapp_group, addon_event_ids, menu_kind, closed_dates, (image_bytes IS NOT NULL) has_upload, daily, partners,
-  price_mode, price_note, partner_instapay, questions, notify_emails, signup_mode, signup_url, accent, meals, inner_cover, cover_video, regular_video, photos`;
+  price_mode, price_note, partner_instapay, questions, notify_emails, signup_mode, signup_url, accent, meals, inner_cover, cover_video, regular_video, photos, coming_soon`;
 
 const HELD = `(status IN ('paid','pending_verification','pay_on_site') OR (status='awaiting_payment' AND (hold_expires_at IS NULL OR hold_expires_at > now())))`;
 
@@ -225,7 +227,7 @@ export async function createEventBooking(input: EventBookingInput) {
 
   const wallets = await getWallets();
   return tx(async (c) => {
-    const ev = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE slug=$1 AND active`, [input.slug])).rows[0] as EventRow | undefined;
+    const ev = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE slug=$1 AND active AND NOT coming_soon`, [input.slug])).rows[0] as EventRow | undefined;
     if (!ev) throw new BookingError('NOT_FOUND', 'event');
     if (!isBookableDate(ev, input.date)) throw new BookingError('INVALID_DATES');
     // Hostel guests may pay at the villa; everyone else pays by InstaPay (see methodsFor).
@@ -291,7 +293,7 @@ export async function createEventBooking(input: EventBookingInput) {
     let addonOption: string | null = null;
     if (input.addonEventId) {
       if (!(ev.addon_event_ids ?? []).includes(input.addonEventId)) throw new BookingError('INVALID_INPUT', 'addon');
-      addon = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE id=$1 AND active`, [input.addonEventId])).rows[0] ?? null;
+      addon = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE id=$1 AND active AND NOT coming_soon`, [input.addonEventId])).rows[0] ?? null;
       if (!addon || !isBookableDate(addon, input.date)) throw new BookingError('INVALID_INPUT', 'addon_date');
       const am = guestModeOf(addon);
       addonEach = isGuest && am === 'pwyw' ? 0 : isGuest && am !== 'none' ? (guestUnitCents(addon) ?? Number(addon.price_cents)) : Number(addon.price_cents);
@@ -707,4 +709,10 @@ export async function setEventCovers(eventId: string, v: {
   for (const f of v.newPhotos ?? []) photos.push(await savePhoto(f));
   await q(`UPDATE events SET inner_cover=$2, cover_video=$3, regular_video=$4, photos=$5, updated_at=now() WHERE id=$1`, [eventId, inner, coverVideo, regular, JSON.stringify(photos.slice(0, 20))]);
   await audit(actor, 'event.covers', 'event', eventId, { inner: !!inner, coverVideo: !!coverVideo, regular: !!regular, photos: photos.length });
+}
+
+/** «Coming Soon» on / off (the event's active flag says whether it is on the website at all). */
+export async function setEventComingSoon(eventId: string, on: boolean, actor: string) {
+  const r = await q<{ was: boolean }>(`UPDATE events e SET coming_soon=$2, updated_at=now() FROM (SELECT coming_soon was FROM events WHERE id=$1) o WHERE e.id=$1 RETURNING o.was`, [eventId, on]);
+  if (r[0] && r[0].was !== on) await audit(actor, on ? 'event.coming_soon' : 'event.coming_soon_off', 'event', eventId, {});
 }

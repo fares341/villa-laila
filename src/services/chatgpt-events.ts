@@ -63,7 +63,7 @@ async function base() { const { siteBase } = await import('@/lib/base-url'); ret
 function brief(e: EventRow, site: string) {
   const dates = e.active ? upcomingDates(e, 6, new Date()) : [];
   return {
-    id: e.id, slug: e.slug, title_en: tr(e.title, 'en'), title_ar: tr(e.title, 'ar'), published: !!e.active,
+    id: e.id, slug: e.slug, title_en: tr(e.title, 'en'), title_ar: tr(e.title, 'ar'), published: !!e.active, coming_soon: !!(e.active && e.coming_soon),
     repeats: e.recurrence === 'once' ? `once on ${e.once_date ? String(e.once_date).slice(0, 10) : '?'}` : e.recurrence === 'daily' ? 'every day' : `weekly on ${(e.weekdays ?? []).map((d) => WD[d]).join(', ')}`,
     time: `${String(e.start_time).slice(0, 5)}–${String(e.end_time).slice(0, 5)}`,
     price: e.price_mode === 'free' ? 'free' : e.price_mode === 'pwyw' ? 'pay what you want' : `EGP ${Number(e.price_cents) / 100}`,
@@ -199,8 +199,8 @@ export const TOOLS = [
       image: { type: 'object', description: 'The image file from the conversation', properties: { download_url: { type: 'string' }, file_id: { type: 'string' }, file_name: { type: 'string' } } },
       image_url: { type: 'string', description: 'Or a public https link to the image' }, image_base64: { type: 'string', description: 'Or the image as base64 / data URL' } }, required: ['event'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false }, _meta: { 'openai/fileParams': ['image'] } },
-  { name: 'publish_event', title: 'Show or hide an event on the website', description: 'published=true shows the event on the website (people can book); false hides it. Ask the user before publishing.',
-    inputSchema: { type: 'object', properties: { ...eventRef, published: { type: 'boolean' } }, required: ['event', 'published'], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: 'publish_event', title: 'Show or hide an event on the website', description: 'published=true shows the event on the website (people can book); false hides it. coming_soon=true (with published=true) announces it instead: only its outside photo, date and a «Coming Soon» badge show, its page is closed and nobody can book. Ask the user before publishing.',
+    inputSchema: { type: 'object', properties: { ...eventRef, published: { type: 'boolean' }, coming_soon: { type: 'boolean', description: 'Announce only (Coming Soon). Default false.' } }, required: ['event', 'published'], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: 'event_booking_counts', title: 'How many booked', description: 'Booking numbers for an event by day: people booked, paid, checked in (no guest names or contacts).',
     inputSchema: { type: 'object', properties: { ...eventRef }, required: ['event'], additionalProperties: false }, annotations: { readOnlyHint: true } },
 ];
@@ -212,12 +212,12 @@ export async function callTool(name: string, a: Record<string, any>): Promise<{ 
       case 'list_events': {
         const rows = await q<EventRow>(`SELECT ${EVENT_COLS} FROM events ORDER BY active DESC, sort_order, slug LIMIT 100`);
         const list = rows.map((e) => brief(e, site));
-        return { text: list.length ? list.map((e) => `• ${e.title_en} [${e.published ? 'published' : 'hidden'}] id=${e.id} · ${e.repeats} · ${e.time} · ${e.price}`).join('\n') : 'No events yet.', data: { events: list } };
+        return { text: list.length ? list.map((e) => `• ${e.title_en} [${e.coming_soon ? 'coming soon' : e.published ? 'published' : 'hidden'}] id=${e.id} · ${e.repeats} · ${e.time} · ${e.price}`).join('\n') : 'No events yet.', data: { events: list } };
       }
       case 'get_event': {
         const e = await findEvent(a.event);
         const full = { ...brief(e, site), summary: e.summary, description: e.description, includes: e.includes, price_note: e.price_note, outside_photo: e.image, inside_photo: e.inner_cover, photos: e.photos, partners: e.partners, villa_guest_price_egp: e.guest_price_cents == null ? null : Number(e.guest_price_cents) / 100 };
-        return { text: `«${full.title_en}» (${full.published ? 'published' : 'hidden draft'}) · ${full.repeats} · ${full.time} · ${full.price}\nPage: ${full.page}`, data: full };
+        return { text: `«${full.title_en}» (${full.coming_soon ? 'coming soon' : full.published ? 'published' : 'hidden draft'}) · ${full.repeats} · ${full.time} · ${full.price}\nPage: ${full.page}`, data: full };
       }
       case 'create_event': {
         const v: EventInput = { kind: 'event', titleEn: '', priceCents: 0, costCents: 0, guestPriceCents: null, capacity: null, recurrence: 'once', weekdays: [], onceDate: null, endsOn: null, startTime: '19:00', endTime: '22:00', payMethods: ['instapay', 'cash'], active: false };
@@ -253,8 +253,10 @@ export async function callTool(name: string, a: Record<string, any>): Promise<{ 
         const e = await findEvent(a.event);
         const on = a.published === true;
         if (on && !e.image) throw new ToolError('Add an outside photo first (set_event_image), so the event card is not empty.');
-        await q(`UPDATE events SET active=$2, updated_at=now() WHERE id=$1`, [e.id, on]);
-        await audit(ACTOR, on ? 'event.publish' : 'event.hide', 'event', e.id, {});
+        const soon = on && a.coming_soon === true;
+        await q(`UPDATE events SET active=$2, coming_soon=$3, updated_at=now() WHERE id=$1`, [e.id, on, soon]);
+        await audit(ACTOR, soon ? 'event.coming_soon' : on ? 'event.publish' : 'event.hide', 'event', e.id, {});
+        if (soon) return { text: `«${tr(e.title, 'en')}» is on the website as Coming Soon (photo + date only, page closed, no booking).` };
         return { text: on ? `«${tr(e.title, 'en')}» is now on the website: ${site}/en/events/${e.slug}` : `«${tr(e.title, 'en')}» is hidden from the website.` };
       }
       case 'event_booking_counts': {

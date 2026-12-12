@@ -2265,3 +2265,14 @@ a.cbx-brand:hover { transform: translateY(-2px); }
 .ipx-file:focus-within { outline: 2px solid #059669; outline-offset: 2px; }
 .ipx-file-btn { flex: none; padding: 7px 14px; border-radius: 6px; background: #059669; color: #fff; font-weight: 700; font-size: 13px; }
 .ipx-file-name { min-width: 0; font-size: 13px; color: #475569; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* «Coming Soon» events: the outside cover fills the card, a «Coming Soon» badge and the date. Nothing else, not clickable. */
+.ev-card.ev-cs, .eb-dcard.eb-cs { cursor: default; grid-template-rows: 1fr; }
+.ev-card.ev-cs:hover, .eb-dcard.eb-cs:hover { transform: none; }
+.ev-cs .ev-media, .eb-cs .eb-dimg { height: 100%; min-height: 100%; aspect-ratio: auto; }
+.ev-card.ev-cs .ev-media { flex: 1; min-height: 260px; }
+.eb-dcard.eb-cs .eb-dimg { aspect-ratio: 2 / 1; }
+.ev-cs .ev-media img, .eb-cs .eb-dimg img { transform: none !important; }
+.ev-cs .ev-media::after, .eb-cs .eb-dimg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(20, 14, 8, .55), rgba(20, 14, 8, 0) 55%); pointer-events: none; }
+.ev-cs-badge { position: absolute; z-index: 2; inset-inline: 0; bottom: 18px; margin-inline: auto; width: max-content; background: rgba(255, 255, 255, .94); color: var(--color-primary-dark); font-weight: 800; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; padding: 9px 20px; border-radius: 999px; box-shadow: var(--shadow-sm); backdrop-filter: blur(6px); }
+.ev-cs-badge::before { content: "⏳ "; }

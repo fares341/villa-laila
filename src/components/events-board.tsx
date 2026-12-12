@@ -131,7 +131,14 @@ export function EventsBoard({ lang, board, heading = 'h2', id = 'events', commun
             ) : (
               // The chosen day's events, as big cards like «Daily Experiences»: photo, name, time and price.
               <div className={`eb-dlist n${Math.min(list.length, 3)}`}>
-                {list.map((it, i) => (
+                {list.map((it, i) => it.soon ? (
+                  <div key={i} className="eb-dcard eb-cs" aria-label={it.title}>
+                    <span className="eb-dimg">
+                      {it.image && <img src={it.image} alt="" loading="lazy" />}
+                      <span className="ev-cs-badge">{it.title}</span>
+                    </span>
+                  </div>
+                ) : (
                   <a key={i} href={it.href} className={`eb-dcard ${it.soldOut ? 'sold' : ''}`}>
                     <span className="eb-dimg">
                       {it.image && <img src={it.image} alt="" loading="lazy" />}

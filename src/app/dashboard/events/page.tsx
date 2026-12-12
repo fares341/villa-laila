@@ -329,7 +329,7 @@ async function EventsList({ from, to, canEdit }: { from: string; to: string; can
         <div className="relative aspect-[16/9] bg-cocoa-50">
           {e.image ? <img src={e.image} alt="" className="h-full w-full object-cover" loading="lazy" /> : <div className="grid h-full place-items-center text-cocoa-400"><Icon name="calendar-days" size={36} /></div>}
           {!why && <span className="absolute start-3 top-3 grid h-8 min-w-8 place-items-center rounded-full bg-cocoa-800 px-2 text-sm font-bold text-white shadow" title="Position on the website">{idx + 1}</span>}
-          <span className={`absolute end-3 top-3 rounded-full px-2.5 py-1 text-xs font-semibold shadow ${why ? 'bg-amber-100 text-amber-900' : 'bg-emerald-600 text-white'}`}>{why ? 'Hidden' : 'On the website'}</span>
+          <span className={`absolute end-3 top-3 rounded-full px-2.5 py-1 text-xs font-semibold shadow ${why ? 'bg-amber-100 text-amber-900' : e.coming_soon ? 'bg-sky-600 text-white' : 'bg-emerald-600 text-white'}`}>{why ? 'Hidden' : e.coming_soon ? '⏳ Coming Soon' : 'On the website'}</span>
         </div>
         <div className="flex flex-1 flex-col gap-3 p-4">
           <div>

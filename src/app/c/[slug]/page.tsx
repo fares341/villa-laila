@@ -74,7 +74,7 @@ export default async function CollabPage({ params, searchParams }: { params: Pro
   const dayMenu = c.event_date && menuKind !== 'none' && !c.meals.length ? await weeklyMenu(menuKind) : null;
   const dinnerOff = c.event_date ? dayOff[dayKey(c.event_date, 'dinner')] ?? null : null;
   const addons = c.event_date && (c.addon_event_ids ?? []).length
-    ? (await q<any>(`SELECT ${EVENT_COLS} FROM events WHERE id = ANY($1::uuid[]) AND active`, [c.addon_event_ids]).catch(() => []))
+    ? (await q<any>(`SELECT ${EVENT_COLS} FROM events WHERE id = ANY($1::uuid[]) AND active AND NOT coming_soon`, [c.addon_event_ids]).catch(() => []))
         .filter((e) => isBookableDate(e, c.event_date!))
         .map((e) => ({
           id: e.id as string,

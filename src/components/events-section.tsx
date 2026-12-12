@@ -17,6 +17,8 @@ export type EventCard = {
   left?: number | null;     // places left on the next open date (null = unlimited)
   /** Collab events: own page (/c/<slug>) with its free ticket form, and the partner's name. */
   href?: string;
+  /** «Coming Soon»: only the cover, the date and the badge; not clickable (no page for visitors yet). */
+  comingSoon?: boolean;
   partner?: string;
   /** Highlighted card (e.g. "Same day" on a collab page): its own badge text and a gold outline. */
   badge?: string;
@@ -70,6 +72,15 @@ export function EventsSection({ lang, events, heading = 'h2', limit, head, id = 
         <div className={`ev-grid${slider ? ' ev-slider' : ''}`} id={`${id}-grid`}>
           {shown.map((e) => {
             const href = e.href ?? `/${lang}/events/${e.slug}`;
+            if (e.comingSoon) return (
+              <article key={`cs-${e.slug}`} className="ev-card ev-cs" aria-label={`${isAr ? 'قريبًا' : 'Coming Soon'}${e.next ? ` · ${e.next}` : ''}`}>
+                <div className="ev-media">
+                  {e.image && <img src={e.image} alt="" loading="lazy" />}
+                  <span className="ev-cs-badge">{isAr ? 'قريبًا' : 'Coming Soon'}</span>
+                  {e.next && <span className="ev-when">{e.next}</span>}
+                </div>
+              </article>
+            );
             return (
             <article key={href} className={`ev-card ${e.hl ? 'ev-hl' : ''}`}>
               <a href={href} className="ev-media" aria-label={e.title}>

@@ -56,8 +56,18 @@ export function communityPriceText(e: { community_name?: string | null; communit
   return { name, price: m === 'percent' ? (ar ? `خصم ${e.community_discount_pct}% · ${money}` : `${e.community_discount_pct}% off · ${money}`) : money };
 }
 
+/** «Coming Soon» label in the page's language. */
+export const comingSoonLabel = (lang: string) => (lang === 'ar' ? 'قريبًا' : 'Coming Soon');
+
 export function toEventCard(e: PublicEvent, lang: string, view?: PriceView): EventCard {
   const today = todayLocal();
+  // «Coming Soon»: the outside cover, the date and the badge only. Name, price, text and time are left out of the
+  // card on purpose (not just hidden), and there is no link: the event page is closed to visitors.
+  if (e.coming_soon) {
+    // (the slug would give the name away, so the card gets a neutral key)
+    return { slug: `soon-${String(e.id).slice(0, 8)}`, comingSoon: true, title: comingSoonLabel(lang), summary: '', image: e.image, price: '', schedule: '', time: '',
+      next: e.nextDate ? dateLabel(e.nextDate, lang) : '', soon: false };
+  }
   return {
     slug: e.slug,
     title: tr(e.title, lang),

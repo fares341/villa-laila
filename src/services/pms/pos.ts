@@ -333,6 +333,7 @@ export async function posEvents() {
   const list = await listPublicEvents();
   const out = [];
   for (const e of list) {
+    if (e.coming_soon) continue; // announced only, not on sale yet
     const dates = e.dates.slice(0, 10);
     const left = await seatsLeft({ ...e, dates });
     out.push({ id: e.id, title: e.title, price: e.price_cents, guestPrice: e.guest_price_cents, dinner: e.dinner_cents ?? null, options: e.options, startTime: e.start_time,
@@ -353,7 +354,7 @@ export async function sellEventTicket(shiftId: string, input: { eventId: string;
   const sh = (await q<any>(`SELECT shift_no FROM cash_shifts WHERE id=$1 AND status='open'`, [shiftId]))[0];
   if (!sh) throw new BookingError('BAD_STATE', 'The shift is closed');
   return tx(async (c) => {
-    const ev = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE id=$1 AND active`, [input.eventId])).rows[0];
+    const ev = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE id=$1 AND active AND NOT coming_soon`, [input.eventId])).rows[0];
     if (!ev) throw new BookingError('NOT_FOUND', 'Event not found');
     if (!isBookableDate(ev, input.date)) throw new BookingError('INVALID_DATES', 'This event is not on that day');
     let optionKey: string | null = null;

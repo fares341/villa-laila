@@ -65,10 +65,12 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
               <div><Lbl htmlFor="e-k">Type · النوع</Lbl>
                 <select id="e-k" name="kind" defaultValue={e.kind} className={Input}><option value="event">Event (party, night, workshop)</option><option value="day_use">Day-use (pool day, day pass)</option></select></div>
               <div><Lbl htmlFor="e-act">Website visibility · حالة الظهور على الموقع</Lbl>
-                <select id="e-act" name="activeSelect" defaultValue={e.active ? '1' : '0'} className={Input}>
-                  <option value="1">🟢 Published on website (ظاهر للنزلاء على الموقع)</option>
-                  <option value="0">🟡 Hidden from website (مخفي كمسودة لا يظهر على الموقع)</option>
-                </select></div>
+                <select id="e-act" name="activeSelect" defaultValue={!e.active ? '0' : e.coming_soon ? 'soon' : '1'} className={Input}>
+                  <option value="1">🟢 Publish · ظاهر على الموقع</option>
+                  <option value="soon">⏳ Coming Soon · قريبًا (الكفر من برا وكلمة «قريبًا» بس)</option>
+                  <option value="0">🟡 Hide · مخفي كمسودة</option>
+                </select>
+                <p className="mt-1 text-xs text-slate-500">Coming Soon: the website shows only the outside cover, the date and a «Coming Soon» badge. No price or details, the page can’t be opened and nobody can book. You can still open it with Preview.</p></div>
               <div><Lbl htmlFor="e-te">Title (English) · اسم الفعالية بالإنجليزي <span className="text-red-600">*</span></Lbl><input id="e-te" name="titleEn" required defaultValue={e.title?.en ?? ''} className={Input} /></div>
               <div><Lbl htmlFor="e-ta">Title (Arabic) · اسم الفعالية بالعربي</Lbl><input id="e-ta" name="titleAr" dir="rtl" defaultValue={e.title?.ar ?? ''} className={Input} /></div>
               <div><Lbl htmlFor="e-se">Short summary (English) · نبذة قصيرة بالإنجليزي</Lbl><input id="e-se" name="summaryEn" defaultValue={e.summary?.en ?? ''} className={Input} /></div>

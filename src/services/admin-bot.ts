@@ -732,7 +732,7 @@ async function listEvents(chat: string) {
   const rows = await q<EventRow>(`SELECT ${EVENT_COLS} FROM events ORDER BY active DESC, sort_order, slug`);
   if (!rows.length) return adminApi.send(chat, 'مفيش فعاليات لسه. ابدأ بإنشاء واحدة:', [[{ text: '➕ فعالية جديدة', data: 'n:start' }]]);
   return adminApi.send(chat, '🎪 الفعاليات المتاحة:\n(اضغط على اسم الفعالية لتعديلها أو إدارة الصور والفيديوهات)', [
-    ...rows.map((e) => [{ text: `${e.active && !hiddenReason(e) ? '🟢' : '⚪ (مخفية)'} ${tr(e.title, 'ar')}`, data: `e:v:${e.id}` }]),
+    ...rows.map((e) => [{ text: `${e.active && !hiddenReason(e) ? (e.coming_soon ? '⏳ (قريبًا)' : '🟢') : '⚪ (مخفية)'} ${tr(e.title, 'ar')}`, data: `e:v:${e.id}` }]),
     [{ text: '➕ إنشاء فعالية جديدة', data: 'n:start' }],
     [{ text: '🏠 القائمة الرئيسية', data: 'cmd:help' }],
   ]);

@@ -259,7 +259,7 @@ export async function eventSave(fd: FormData) {
       recurrence: (['daily', 'weekly', 'once'].includes(str(fd.get('recurrence'))) ? str(fd.get('recurrence')) : 'once') as any,
       weekdays: fd.getAll('weekdays').map((x) => parseInt(String(x), 10)).filter((n) => n >= 0 && n <= 6),
       onceDate: str(fd.get('onceDate')) || null, endsOn: str(fd.get('endsOn')) || null, startTime: str(fd.get('startTime')), endTime: str(fd.get('endTime')),
-      payMethods: fd.getAll('payMethods').map(String) as any, active: fd.get('activeSelect') ? fd.get('activeSelect') === '1' : fd.get('active') === 'on', image, imageUrl: str(fd.get('imageUrl')) || null,
+      payMethods: fd.getAll('payMethods').map(String) as any, active: fd.get('activeSelect') ? ['1', 'soon'].includes(String(fd.get('activeSelect'))) : fd.get('active') === 'on', image, imageUrl: str(fd.get('imageUrl')) || null,
     }, u.email);
     // Partners (a collab event): rows partner_name_i / partner_link_i / partner_logo_i (new file) / partner_keep_i (old logo).
     if (fd.get('partners_present')) {
@@ -288,6 +288,11 @@ export async function eventSave(fd: FormData) {
       communityName: str(fd.get('communityName')), communityMode: str(fd.get('communityMode')), communityPrice: str(fd.get('communityPrice')), communityPct: str(fd.get('communityPct')),
       guestPct: str(fd.get('guestPct')), addressAr: str(fd.get('addressAr')), addressEn: str(fd.get('addressEn')), mapUrl: str(fd.get('mapUrl')), waGroup: str(fd.get('waGroup')),
     }, u.email);
+    // Status: Publish / Coming Soon / Hide (Coming Soon = on the website as its cover + badge only).
+    if (fd.get('activeSelect') != null) {
+      const { setEventComingSoon } = await import('@/services/events');
+      await setEventComingSoon(savedId, String(fd.get('activeSelect')) === 'soon', u.email);
+    }
     const fileOf = async (v: FormDataEntryValue | null) => v && typeof v !== 'string' && (v as File).size ? { bytes: Buffer.from(await (v as File).arrayBuffer()), mime: (v as File).type || 'application/octet-stream', name: (v as File).name } : null;
     // Covers & videos (inside cover, video cover, a video under the description, photo strip), like collab pages.
     if (fd.get('covers_present')) {

@@ -309,7 +309,7 @@ export async function addRsvp(v: RsvpInput) {
       if (!day || !(ev.addon_event_ids ?? []).includes(v.addonEventId)) throw new BookingError('INVALID_INPUT', 'addon');
       const { EVENT_COLS, seatsTaken, guestModeOf, guestUnitCents } = await import('./events');
       const { isBookableDate } = await import('@/lib/event-dates');
-      addon = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE id=$1 AND active`, [v.addonEventId])).rows[0] ?? null;
+      addon = (await c.query(`SELECT ${EVENT_COLS} FROM events WHERE id=$1 AND active AND NOT coming_soon`, [v.addonEventId])).rows[0] ?? null;
       if (!addon || !isBookableDate(addon, day)) throw new BookingError('INVALID_INPUT', 'addon_date');
       const am = guestModeOf(addon);
       addonEach = isGuest && am === 'pwyw' ? 0 : isGuest && am !== 'none' ? (guestUnitCents(addon) ?? Number(addon.price_cents)) : Number(addon.price_cents);
