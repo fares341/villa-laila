@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { requireUser } from '@/lib/auth';
 import { savePhoto, type Upload } from '@/services/collabs';
-import { saveTour, deleteTour, getTour, importReview, setReviewHidden, setTourBooking } from '@/services/tours';
+import { saveTour, deleteTour, getTour, importReview, setReviewHidden, setTourBooking, setTourActive, moveTour, cloneTour } from '@/services/tours';
 
 const go = (path: string, key: 'ok' | 'err', msg: string): never => redirect(`${path}${path.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(msg)}`);
 const isRedirect = (e: unknown) => String((e as any)?.digest ?? '').startsWith('NEXT_REDIRECT');
@@ -23,13 +23,17 @@ export async function tourSaveAction(f: FormData) {
     raw.id = id || null;
     raw.description = { en: String(f.get('descEn') ?? ''), ar: String(f.get('descAr') ?? '') };
     const old = id ? await getTour(id) : null;
-    // Photos: a new cover replaces the old one; the gallery keeps the ticked photos and adds new ones.
+    // Photos: the gallery keeps the kept photos in the order sent and adds the new ones. The cover is a newly
+    // uploaded cover, else the ★ photo (one of the gallery or the old cover), else the first photo.
     const cover = await fileOf(f.get('cover'));
     const keep = f.getAll('keepPhoto').map(String).filter((p) => (old?.gallery ?? []).includes(p));
     const added: string[] = [];
     for (const x of f.getAll('photos')) { const up = await fileOf(x); if (up) added.push(await savePhoto(up)); }
     const gallery = [...keep, ...added];
-    const coverUrl = cover ? await savePhoto(cover) : f.get('removeCover') === 'on' ? null : old?.cover ?? gallery[0] ?? null;
+    const pick = f.has('coverPick') ? String(f.get('coverPick') || '') : null; // null = an older form: keep the cover
+    const coverUrl = cover ? await savePhoto(cover)
+      : pick == null ? (f.get('removeCover') === 'on' ? gallery[0] ?? null : old?.cover ?? gallery[0] ?? null)
+      : pick && (gallery.includes(pick) || pick === old?.cover) ? pick : gallery[0] ?? null;
     id = await saveTour(raw, { cover: coverUrl, gallery }, u.email);
   } catch (e) {
     if (isRedirect(e)) throw e;
@@ -74,4 +78,21 @@ export async function tourBookingAction(f: FormData) {
   catch (e) { if (isRedirect(e)) throw e; go(back, 'err', (e as Error).message === 'BAD_STATE' ? 'That booking can’t change that way now' : (e as Error).message); }
   revalidatePath('/dashboard/site-tours/bookings');
   go(back, 'ok', 'Updated');
+}
+
+/** The tours list: show / hide, move up / down, make a copy. */
+export async function tourListAction(f: FormData) {
+  const u = await requireUser('events.manage');
+  const id = String(f.get('id') || ''), op = String(f.get('op') || '');
+  let goTo = '/dashboard/site-tours', msg = 'Updated · اتعدل';
+  try {
+    if (op === 'show' || op === 'hide') { await setTourActive(id, op === 'show', u.email); msg = op === 'show' ? 'The tour is shown on the website · الرحلة ظاهرة' : 'The tour is hidden · الرحلة اتخفت'; }
+    else if (op === 'up' || op === 'down') await moveTour(id, op === 'up' ? -1 : 1, u.email);
+    else if (op === 'copy') { const nid = await cloneTour(id, u.email); goTo = `/dashboard/site-tours/${nid}`; msg = 'Copy made (hidden). Change it and show it when ready · اتعملت نسخة مخفية'; }
+  } catch (e) {
+    if (isRedirect(e)) throw e;
+    go('/dashboard/site-tours', 'err', (e as Error).message || 'Could not update');
+  }
+  revalidatePath('/dashboard/site-tours');
+  go(goTo, 'ok', msg);
 }

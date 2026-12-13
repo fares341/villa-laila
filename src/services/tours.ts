@@ -223,11 +223,10 @@ export async function saveTour(raw: any, media: { cover?: string | null; gallery
   if ((lat != null && Math.abs(lat) > 90) || (lng != null && Math.abs(lng) > 180)) throw new BookingError('INVALID_INPUT', 'The map point looks wrong');
   const mapUrl = /^https:\/\/\S+$/i.test(raw.meeting_map_url || '') ? S(raw.meeting_map_url, 500) : null;
   const payMethods = (Array.isArray(raw.pay_methods) ? raw.pay_methods : []).filter((m: string) => (PAY_METHODS as readonly string[]).includes(m));
-  if (!payMethods.length) throw new BookingError('INVALID_INPUT', 'Choose at least one way to pay');
   const reserveLater = !!raw.reserve_later;
   // «Pay at the villa» is what «reserve now, pay later» means; without it, people pay online.
   const methods = reserveLater ? Array.from(new Set([...payMethods, 'cash'])) : payMethods.filter((m: string) => m !== 'cash');
-  if (!methods.length) throw new BookingError('INVALID_INPUT', 'Without «Reserve now & pay later», tick InstaPay or Paymob');
+  if (!methods.length) throw new BookingError('INVALID_INPUT', 'Choose a way to pay: InstaPay, card or «Pay at the villa» · اختار طريقة دفع');
   const groupType = ['public', 'small', 'private'].includes(raw.group_type) ? raw.group_type : 'public';
   const groupMax = groupType === 'small' ? Math.max(2, Math.min(100, Math.trunc(Number(raw.group_max) || 10))) : null;
   const dv = num(raw.duration_value);
@@ -235,7 +234,7 @@ export async function saveTour(raw: any, media: { cover?: string | null; gallery
 
   const row: unknown[] = [
     !!raw.active, Math.trunc(Number(raw.sort_order) || 0), JSON.stringify(L(raw.category, 60)), S(raw.provider, 100) || null, JSON.stringify(title), JSON.stringify(L(raw.summary, 300)),
-    (Array.isArray(raw.badges) ? raw.badges : []).filter((b: string) => b in BADGES), media.cover ?? old?.cover ?? null, JSON.stringify((media.gallery ?? old?.gallery ?? []).slice(0, 30)),
+    (Array.isArray(raw.badges) ? raw.badges : []).filter((b: string) => b in BADGES), ('cover' in media ? media.cover ?? null : old?.cover ?? null), JSON.stringify((media.gallery ?? old?.gallery ?? []).slice(0, 30)),
     !!raw.free_cancel, Math.max(0, Math.min(720, Math.trunc(Number(raw.free_cancel_hours) || 24))), JSON.stringify(L(raw.free_cancel_text, 300)), reserveLater,
     dv != null && dv > 0 ? Math.min(dv, 9999) : null, ['minutes', 'hours', 'days'].includes(raw.duration_unit) ? raw.duration_unit : 'hours', JSON.stringify(L(raw.duration_text, 60)),
     langs(raw.guide_langs), langs(raw.audio_langs), !!raw.wheelchair, groupType, groupMax, !!raw.pickup, JSON.stringify(L(raw.pickup_text, 300)),
@@ -268,6 +267,40 @@ export async function deleteTour(id: string, actor: string) {
   await q(`DELETE FROM tours WHERE id=$1`, [id]);
   await audit(actor, 'tour.delete', 'tour', id);
   return 'deleted';
+}
+
+/** Show or hide a tour from the list, without opening it. A tour needs a photo and a price to be shown. */
+export async function setTourActive(id: string, on: boolean, actor: string) {
+  const t = await getTour(id);
+  if (!t) throw new BookingError('NOT_FOUND');
+  if (on && !t.cover && !t.gallery.length) throw new BookingError('INVALID_INPUT', 'Add a photo before showing the tour · ضيف صورة الأول');
+  if (on && fromPrice(t) == null) throw new BookingError('INVALID_INPUT', 'Write a price before showing the tour · اكتب السعر الأول');
+  await q(`UPDATE tours SET active=$2, updated_at=now() WHERE id=$1`, [id, on]);
+  await audit(actor, on ? 'tour.show' : 'tour.hide', 'tour', id);
+}
+
+/** Move a tour one place up or down on the website (the list is renumbered 10, 20, 30…). */
+export async function moveTour(id: string, dir: -1 | 1, actor: string) {
+  const ids = (await q<{ id: string }>(`SELECT id FROM tours ORDER BY sort_order, created_at`)).map((r) => r.id);
+  const i = ids.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  await q(`UPDATE tours t SET sort_order = x.n * 10 FROM unnest($1::uuid[]) WITH ORDINALITY x(id, n) WHERE t.id = x.id`, [ids]);
+  await audit(actor, 'tour.move', 'tour', id, { dir });
+}
+
+/** A hidden copy of a tour (no reviews, no bookings), to start a similar one quickly. */
+export async function cloneTour(id: string, actor: string): Promise<string> {
+  const t = await getTour(id);
+  if (!t) throw new BookingError('NOT_FOUND');
+  const base = `${t.slug}-copy`;
+  let slug = base;
+  for (let n = 2; (await q('SELECT 1 FROM tours WHERE slug=$1', [slug])).length; n++) slug = `${base}-${n}`;
+  const cols = TOUR_COLS.split(',').map((c) => c.trim().replace(/::.*$/, '')).filter((c) => !['id', 'slug', 'active', 'title', 'site_tour_id', 'updated_at'].includes(c));
+  const title = { en: t.title.en ? `${t.title.en} (copy)` : '', ar: t.title.ar ? `${t.title.ar} (نسخة)` : '' };
+  const out = (await q<{ id: string }>(`INSERT INTO tours(slug, active, title, ${cols.join(', ')}) SELECT $2, false, $3::jsonb, ${cols.join(', ')} FROM tours WHERE id=$1 RETURNING id`, [id, slug, JSON.stringify(title)]))[0].id;
+  await audit(actor, 'tour.clone', 'tour', out, { from: id });
+  return out;
 }
 
 /* ───────── Booking (website) ───────── */

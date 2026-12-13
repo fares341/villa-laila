@@ -4,8 +4,7 @@ import { requireUser } from '@/lib/auth';
 import { PageHeader, Card, Flash, Btn, BtnGhost, BtnDanger, Input, Lbl, Empty, Pill, SubTabs } from '@/components/dash';
 import { Icon } from '@/components/icons';
 import { ConfirmButton } from '@/components/ConfirmButton';
-import { RichTextarea } from '@/components/rich-textarea';
-import { ImageInput, UploadGuard } from '@/components/image-input';
+import { UploadGuard } from '@/components/image-input';
 import { getTour, listReviews, reviewStats, BADGES, LANGS, AGE_PRESETS, type Tour } from '@/services/tours';
 import { tourSaveAction, tourDeleteAction, tourReviewAction } from '../actions';
 import { TourEditor, type TourDraft } from './tour-editor';
@@ -34,7 +33,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
 
   return (
     <>
-      <PageHeader title={isNew ? 'New tour' : tour.title.en || tour.title.ar || 'Tour'} sub="Laid out like the tour page: header, About this activity, highlights, description, itinerary, includes, meeting point, important info, ages & options, FAQ.">
+      <PageHeader title={isNew ? 'New tour · رحلة جديدة' : tour.title.en || tour.title.ar || 'Tour'} sub="Pick a section, change what you need, then press Save at the bottom. · اختار القسم، عدّل اللي محتاجه، واضغط حفظ تحت.">
         {!isNew && <a href={`/en/tours/${tour.slug}`} target="_blank" className={BtnGhost}>Open page ↗</a>}
       </PageHeader>
       <SubTabs tabs={TOUR_TABS} current="/dashboard/site-tours" />
@@ -42,40 +41,12 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <form action={tourSaveAction} encType="multipart/form-data" className="grid gap-5">
         <input type="hidden" name="id" value={isNew ? '' : tour.id} />
         <UploadGuard />
-        <Card title="Photos">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <Lbl htmlFor="t-cover">Cover photo (the big first photo)</Lbl>
-              {tour.cover && <img src={tour.cover} alt="" className="mb-2 h-32 w-full rounded-lg object-cover" />}
-              <ImageInput id="t-cover" name="cover" />
-              {tour.cover && <label className="mt-1 flex items-center gap-2 text-xs"><input type="checkbox" name="removeCover" /> Remove the cover (the first gallery photo is used)</label>}
-            </div>
-            <div>
-              <Lbl htmlFor="t-ph">Gallery photos (add several)</Lbl>
-              <ImageInput id="t-ph" name="photos" multiple />
-              {tour.gallery.length > 0 && <div className="mt-2 grid grid-cols-4 gap-2">{tour.gallery.map((p) => (
-                <label key={p} className="relative block"><img src={p} alt="" className="h-16 w-full rounded object-cover" /><span className="absolute start-1 top-1 rounded bg-white/90 px-1 text-[11px]"><input type="checkbox" name="keepPhoto" value={p} defaultChecked /> keep</span></label>))}</div>}
-            </div>
-          </div>
-        </Card>
-
-        <TourEditor initial={draft} badges={BADGES} langs={LANGS} presets={AGE_PRESETS} />
-
-        <Card title="Full description">
-          <p className="mb-2 text-xs text-slate-500">Shown under the highlights with «Read more». Blank line = new paragraph, «- » = list, a short line ending with «:» = sub-heading.</p>
-          <div className="grid gap-3 lg:grid-cols-2">
-            <div><Lbl htmlFor="t-den">English</Lbl><RichTextarea id="t-den" name="descEn" defaultValue={tour.description?.en ?? ''} rows={12} /></div>
-            <div><Lbl htmlFor="t-dar">بالعربي</Lbl><RichTextarea id="t-dar" name="descAr" dir="rtl" defaultValue={tour.description?.ar ?? ''} rows={12} /></div>
-          </div>
-        </Card>
-
-        <div className="sticky bottom-3 z-10 flex justify-end">
-          <button className={Btn + ' px-6 py-3 text-base shadow-lg'}><Icon name="check" size={18} /> {isNew ? 'Create the tour' : 'Save changes'}</button>
-        </div>
+        <TourEditor initial={draft} badges={BADGES} langs={LANGS} presets={AGE_PRESETS} tourId={isNew ? null : tour.id} cover={tour.cover ?? null}
+          gallery={tour.gallery ?? []} description={tour.description ?? {}} saved={!!sp.ok} failed={!!sp.err} />
       </form>
 
       {!isNew && (
-        <Card title={`Reviews · ${st?.count ? `★ ${st.avg!.toFixed(1)} from ${st.count}` : 'none yet'}`} className="mt-6" id="reviews">
+        <Card title={`Reviews · التقييمات · ${st?.count ? `★ ${st.avg!.toFixed(1)} from ${st.count}` : 'none yet'}`} className="mt-6" id="reviews">
           <p className="mb-3 text-sm text-slate-600">Only real reviews: guests write them from the link on their booking once the tour date has passed, or you copy a real public review with its source and link. You can hide a review, not edit what someone wrote.</p>
           {reviews.length === 0 ? <Empty>No reviews yet.</Empty> : (
             <div className="divide-y divide-slate-100">
@@ -112,15 +83,15 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       )}
 
       {!isNew && (
-        <Card title="Delete this tour" className="mt-6">
+        <Card title="Delete this tour · مسح الرحلة" className="mt-6">
           <form action={tourDeleteAction} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="id" value={tour.id} />
-            <p className="text-sm text-slate-600">A tour that has bookings is hidden instead, so its bookings stay.</p>
-            <ConfirmButton className={BtnDanger} message="Delete this tour page?">Delete</ConfirmButton>
+            <p className="text-sm text-slate-600">A tour that has bookings is hidden instead, so its bookings stay. · الرحلة اللي عليها حجوزات بتتخفي بدل ما تتمسح.</p>
+            <ConfirmButton className={BtnDanger} message="Delete this tour page? · تمسح صفحة الرحلة دي؟">Delete · مسح</ConfirmButton>
           </form>
         </Card>
       )}
-      <p className="mt-6 text-sm"><Link href="/dashboard/site-tours" className="underline">← All tours</Link></p>
+      <p className="mt-6 text-sm"><Link href="/dashboard/site-tours" className="underline">← All tours · كل الرحلات</Link></p>
     </>
   );
 }
