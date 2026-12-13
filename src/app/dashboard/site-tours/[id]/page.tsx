@@ -22,7 +22,7 @@ const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(5 - n);
 
 /** Dashboard → Tours → one tour: everything its page shows, in the same order, plus its reviews. */
 export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
-  await requireUser('events.manage');
+  await requireUser('site_tours.manage');
   const { id } = await params;
   const sp = await searchParams;
   const isNew = id === 'new';

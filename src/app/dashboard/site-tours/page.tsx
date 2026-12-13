@@ -13,7 +13,7 @@ const small = 'rounded-lg border border-cocoa-200 bg-white px-2.5 py-1.5 text-sm
 
 /** Dashboard → Tours on the website: every tour, whether it shows, what it is missing, and quick actions. */
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  await requireUser('events.manage');
+  await requireUser('site_tours.manage');
   const sp = await searchParams;
   const [tours, stats, upcoming] = await Promise.all([
     listTours(), allReviewStats(),

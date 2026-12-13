@@ -16,8 +16,10 @@ export const dynamic = 'force-dynamic';
  * then arrivals / departures / in house with their balances, then open tasks.
  */
 export default async function Today({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  // Event managers only work on events: their home is the Events page.
-  if ((await currentUser())?.role === 'event_manager') redirect('/dashboard/events');
+  // Event and tour managers only work on their own sections.
+  const cu = await currentUser();
+  if (cu?.role === 'event_manager') redirect('/dashboard/events');
+  if (cu?.role === 'tour_manager') redirect('/dashboard/site-tours');
   const u = await requireUser('dashboard.view');
   const sp = await searchParams;
   const c: Record<string, number> = await navCounts().catch(() => ({}) as any);

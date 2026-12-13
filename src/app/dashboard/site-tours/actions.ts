@@ -15,7 +15,7 @@ const fileOf = async (v: FormDataEntryValue | null): Promise<Upload | null> => {
 };
 
 export async function tourSaveAction(f: FormData) {
-  const u = await requireUser('events.manage');
+  const u = await requireUser('site_tours.manage');
   let id = String(f.get('id') || '');
   const back = `/dashboard/site-tours/${id || 'new'}`;
   try {
@@ -44,14 +44,14 @@ export async function tourSaveAction(f: FormData) {
 }
 
 export async function tourDeleteAction(f: FormData) {
-  const u = await requireUser('events.manage');
+  const u = await requireUser('site_tours.manage');
   const r = await deleteTour(String(f.get('id')), u.email);
   revalidatePath('/dashboard/site-tours');
   go('/dashboard/site-tours', 'ok', r === 'hidden' ? 'The tour has bookings, so it was hidden instead of deleted' : 'Deleted');
 }
 
 export async function tourReviewAction(f: FormData) {
-  const u = await requireUser('events.manage');
+  const u = await requireUser('site_tours.manage');
   const tourId = String(f.get('tourId'));
   const back = `/dashboard/site-tours/${tourId}#reviews`;
   try {
@@ -72,7 +72,7 @@ export async function tourReviewAction(f: FormData) {
 }
 
 export async function tourBookingAction(f: FormData) {
-  const u = await requireUser('events.bookings');
+  const u = await requireUser('site_tours.bookings');
   const back = String(f.get('back') || '/dashboard/site-tours/bookings');
   try { await setTourBooking(String(f.get('id')), String(f.get('op')) as any, u.email); }
   catch (e) { if (isRedirect(e)) throw e; go(back, 'err', (e as Error).message === 'BAD_STATE' ? 'That booking can’t change that way now' : (e as Error).message); }
@@ -82,7 +82,7 @@ export async function tourBookingAction(f: FormData) {
 
 /** The tours list: show / hide, move up / down, make a copy. */
 export async function tourListAction(f: FormData) {
-  const u = await requireUser('events.manage');
+  const u = await requireUser('site_tours.manage');
   const id = String(f.get('id') || ''), op = String(f.get('op') || '');
   let goTo = '/dashboard/site-tours', msg = 'Updated · اتعدل';
   try {

@@ -16,7 +16,7 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 
 /** Dashboard → Tours → Bookings: every booking from the website, unpaid ones included, with receipts to check. */
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const u = await requireUser('events.bookings');
+  const u = await requireUser('site_tours.bookings');
   const sp = await searchParams;
   const today = new Date();
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? '') ? sp.from! : day(new Date(today.getTime() - 7 * 86400_000));
@@ -27,7 +27,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const xlsx = `/api/dashboard/tour-bookings-xlsx?from=${from}&to=${to}${tourId ? `&tour=${tourId}` : ''}${sp.q ? `&q=${encodeURIComponent(sp.q)}` : ''}`;
   const byDay = new Map<string, any[]>();
   for (const r of rows) { const k = typeof r.tour_date === 'string' ? r.tour_date : day(r.tour_date); byDay.set(k, [...(byDay.get(k) ?? []), r]); }
-  const canPay = can(u.role, 'payment.record');
+  const canPay = can(u.role, 'payment.record') || can(u.role, 'site_tours.manage');
 
   return (
     <>

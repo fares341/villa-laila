@@ -11,7 +11,7 @@ const day = (d: unknown) => (d ? String(d instanceof Date ? d.toISOString() : d)
 
 /** Tour bookings as an Excel file (?from=&to=&tour=&q=), paid or not. */
 export async function GET(req: Request) {
-  await requireUser('events.bookings');
+  await requireUser('site_tours.bookings');
   const sp = new URL(req.url).searchParams;
   const ok = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
   const from = ok(sp.get('from')) ?? '2000-01-01', to = ok(sp.get('to')) ?? '2100-01-01';
