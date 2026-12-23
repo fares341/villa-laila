@@ -84,22 +84,24 @@ async function createReservationCore(input: CreateInput) {
       }
 
       const free = await freeUnits(cq, input.roomTypeId, input.checkIn, input.checkOut);
+      let dpMinUnits: number | null = null;
 
       if (['website', 'telegram', 'whatsapp'].includes(input.source)) {
         const dpCheck = await cq.query(
           `WITH latest_dp AS (
-             SELECT DISTINCT ON (stay_date) stay_date, available
+             SELECT DISTINCT ON (stay_date) stay_date, available, units_left
              FROM direct_prices
              WHERE room_code=$1 AND stay_date >= $2::date AND stay_date < $3::date
              ORDER BY stay_date, checked_at DESC
            )
-           SELECT count(*)::int AS n, bool_and(available) AS ok FROM latest_dp`,
+           SELECT count(*)::int AS n, bool_and(available) AS ok, min(units_left)::int AS min_units_left FROM latest_dp`,
           [t.code, input.checkIn, input.checkOut]
         );
         const nights = nightsBetween(input.checkIn, input.checkOut);
         const dpCount = Number(dpCheck.rows[0]?.n || 0);
         const dpOk = dpCheck.rows[0]?.ok === true;
-        if (dpCount !== nights || !dpOk) {
+        dpMinUnits = dpCheck.rows[0]?.min_units_left == null ? null : Number(dpCheck.rows[0].min_units_left);
+        if (dpCount !== nights || !dpOk || (dpMinUnits !== null && dpMinUnits <= 0)) {
           throw new BookingError('NO_AVAILABILITY', 'This room is sold out online for these dates');
         }
       }
@@ -119,6 +121,14 @@ async function createReservationCore(input: CreateInput) {
         picked = chosen.map((u) => { const g = t.kind === 'dorm' ? 1 : Math.min(u!.capacity, left); left -= g; return { unit: u!, guests: Math.max(1, g) }; });
       }
       if (!picked) throw new BookingError('NO_AVAILABILITY');
+      if (['website', 'telegram', 'whatsapp'].includes(input.source) && dpMinUnits !== null && dpMinUnits < picked.length) {
+        throw new BookingError(
+          'NO_AVAILABILITY',
+          t.kind === 'dorm' && dpMinUnits > 0
+            ? `Only ${dpMinUnits} bed(s) left in this dorm for these dates`
+            : 'This room is sold out online for these dates'
+        );
+      }
       const qt = await quote(cq, input.roomTypeId, input.checkIn, input.checkOut, picked.length);
 
       const guestId = await upsertGuest(cq, input.guest);

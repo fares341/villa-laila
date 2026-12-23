@@ -104,7 +104,7 @@ export default async function Book({ params, searchParams }: { params: Promise<{
                           <span className="meta">{a.kind === 'dorm' ? `${(d.v2.who as any)[a.gender] ?? ''} · ${fill(d.book.bedsNeeded, { n: guests })}` : nm(a.details?.bed, lang)}</span>
                           {a.terms && (a.terms.cancellation || a.terms.deposit) && <span className="meta bk-terms">{[a.terms.cancellation, a.terms.deposit].filter(Boolean).join(' · ')}</span>}
                           <h3>{nm(a.name, lang)}</h3>
-                          {!a.canFit && <span className="bk-flag">{d.v2.soldOut}</span>}
+                          {!a.canFit && <span className="bk-flag">{a.kind === 'dorm' && a.freeCount > 0 && a.freeCount < guests ? L(`Only ${a.freeCount} bed${a.freeCount === 1 ? '' : 's'} left`, `متبقي ${a.freeCount} سرير فقط`) : d.v2.soldOut}</span>}
                           {a.canFit && a.priceMissing && <span className="bk-flag">{d.v2.onRequest}</span>}
                         </div>
                         <div className="bk-room-p">

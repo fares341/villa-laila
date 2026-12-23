@@ -536,7 +536,7 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
 
     if (isUnavailable) {
       steps.push({ step: 'room', ok: false, note: `"${name}" is marked unavailable / sold out on direct-book for these dates`, shot: await shot('room-unavailable') });
-      await q(`UPDATE direct_prices SET available=false, checked_at=now() WHERE room_code=$1 AND stay_date >= $2::date AND stay_date < $3::date`,
+      await q(`UPDATE direct_prices SET available=false, units_left=0, checked_at=now() WHERE room_code=$1 AND stay_date >= $2::date AND stay_date < $3::date`,
         [r.code, checkInStr, checkOutStr]).catch(() => {});
       // Auto-cancel the pending website reservation so units are immediately released:
       await q(`UPDATE reservations SET status='cancelled', staff_notes=COALESCE(staff_notes || '; ', '') || 'Auto-cancelled: Sold out on Little Hotelier', updated_at=now() WHERE id=$1 AND status='pending'`, [reservationId]).catch(() => {});
@@ -598,7 +598,23 @@ export async function pushOne(page: any, reservationId: string, log: (m: string)
         if (optClicked && (qty === 1 || new RegExp(`^\\s*${qty}\\b`).test(val))) {
           selected = true;
         } else {
-          steps.push({ step: 'quantity', ok: false, note: `direct-book has fewer than ${qty} beds available (combobox value: "${val}")`, shot: await shot('quantity') });
+          const actualMax = await page.evaluate((mId: string | null) => {
+            let mx = 0;
+            const root = mId ? document.getElementById(mId) : null;
+            const els = root
+              ? Array.from(root.querySelectorAll('[role="option"], li, div'))
+              : Array.from(document.querySelectorAll('.dropdown-content [role="option"], [role="listbox"] [role="option"], .el-select-dropdown li'));
+            for (const o of els) {
+              const m = (o.textContent || '').trim().match(/^(\d+)\s*(?:bed|room)?s?\b/i);
+              if (m) { const n = parseInt(m[1], 10); if (n > 0 && n <= 40 && n > mx) mx = n; }
+            }
+            return mx;
+          }, menuId).catch(() => 0);
+          if (actualMax >= 0 && actualMax < qty) {
+            await q(`UPDATE direct_prices SET units_left=$4::int, available=($4::int > 0), checked_at=now() WHERE room_code=$1 AND stay_date >= $2::date AND stay_date < $3::date`,
+              [r.code, checkInStr, checkOutStr, actualMax]).catch(() => {});
+          }
+          steps.push({ step: 'quantity', ok: false, note: `direct-book has fewer than ${qty} beds available (max=${actualMax}, combobox value: "${val}")`, shot: await shot('quantity') });
           await q(`UPDATE reservations SET status='cancelled', staff_notes=COALESCE(staff_notes || '; ', '') || 'Auto-cancelled: Fewer beds available on Little Hotelier', updated_at=now() WHERE id=$1 AND status='pending'`, [reservationId]).catch(() => {});
           await q(`UPDATE reservation_units SET active=false WHERE reservation_id=$1`, [reservationId]).catch(() => {});
           return finish('failed', `direct-book offers no option for "${qty}" beds in ${name} (fewer beds available on Little Hotelier)`);

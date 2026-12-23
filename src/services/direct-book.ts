@@ -44,12 +44,15 @@ export function directNameFor(code: string): string | null {
 }
 
 export function roomCodeFor(name: string): string | null {
-  const n = norm(name);
-  if (ROOMS[n]) return ROOMS[n];
-  const nl = normLoose(name);
-  if (LOOSE_ROOMS[nl]) return LOOSE_ROOMS[nl];
-  const slug = n.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return Object.values(ROOMS).includes(slug) ? slug : null;
+  const tryMatch = (raw: string): string | null => {
+    const n = norm(raw);
+    if (ROOMS[n]) return ROOMS[n];
+    const nl = normLoose(raw);
+    if (LOOSE_ROOMS[nl]) return LOOSE_ROOMS[nl];
+    const slug = n.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return Object.values(ROOMS).includes(slug) ? slug : null;
+  };
+  return tryMatch(name) ?? tryMatch(name.replace(/\s+(bed|room)s?\s*$/i, ''));
 }
 
 export function directBookUrl(checkIn: string, checkOut: string, adults = 1, currency = 'USD') {
@@ -69,6 +72,7 @@ export type DirectRoom = {
   name: string;
   code: string | null;
   available: boolean;
+  unitsLeft: number | null;
   priceCents: number | null;
   currency: string;
   rate: string | null;
@@ -100,10 +104,12 @@ export function parseDirectBook(text: string): DirectRoom[] {
     const hasUnavailableFlag = /are unavailable|not available|sold out|find available dates/i.test(seg);
     const unavailable = hasUnavailableFlag && !hasSelectOrBook;
     const best = prices.sort((a, b) => a.cents - b.cents)[0];
+    const isAvail = !unavailable && !!best;
     out.push({
       name: mk.name,
       code: roomCodeFor(mk.name),
-      available: !unavailable && !!best,
+      available: isAvail,
+      unitsLeft: isAvail ? null : 0,
       priceCents: best?.cents ?? null,
       currency: best?.cur ?? 'USD',
       rate: !unavailable ? lines.find((l) => !/^skip to|^more info|^select$/i.test(l) && !/cancell|deposit/i.test(l)) ?? null : null,
@@ -120,96 +126,201 @@ export function parseDirectBook(text: string): DirectRoom[] {
   return [...byName.values()];
 }
 
-/** Reads one night from the booking engine page using both text parsing and DOM card verification. */
+/** Reads one night from the booking engine page using GraphQL inventory, text parsing, and DOM combobox verification. */
 export async function readDirectNight(page: any, date: string): Promise<DirectRoom[]> {
-  await page.goto(directBookUrl(date, addDays(date, 1)), { waitUntil: 'domcontentloaded', timeout: 45000 });
-  await page.waitForFunction(
-    () => /Cost for|are unavailable|find available dates|Booking summary/i.test(document.body?.innerText || ''),
-    null,
-    { timeout: 30000 }
-  ).catch(() => {});
-  await page.waitForTimeout(1500);
+  let gqlRoomTypes: { uuid: string; name: string }[] = [];
+  let gqlQuoteSets: { roomTypeId: string; available: number }[] = [];
 
-  const text: string = await page.locator('main').first().innerText({ timeout: 10000 }).catch(async () => page.evaluate(() => document.body.innerText || ''));
-  const parsed = parseDirectBook(text);
+  const onResponse = async (res: any) => {
+    try {
+      const u = String(res.url?.() || '');
+      if (u.includes('operationName=roomTypes')) {
+        const j = await res.json().catch(() => null);
+        if (Array.isArray(j?.data?.roomTypes)) {
+          gqlRoomTypes = j.data.roomTypes.map((r: any) => ({ uuid: String(r.uuid), name: String(r.name || '') }));
+        }
+      } else if (u.includes('operationName=quoteSets')) {
+        const j = await res.json().catch(() => null);
+        if (Array.isArray(j?.data?.quoteSets)) {
+          gqlQuoteSets = j.data.quoteSets.map((qs: any) => {
+            const quoteMax = Array.isArray(qs.quotes)
+              ? qs.quotes.reduce((m: number, qItem: any) => Math.max(m, typeof qItem?.available === 'number' ? qItem.available : 0), 0)
+              : 0;
+            const topAvail = typeof qs?.available === 'number' ? qs.available : quoteMax;
+            return { roomTypeId: String(qs.roomTypeId), available: Math.max(0, topAvail) };
+          });
+        }
+      }
+    } catch {}
+  };
 
-  // Supplement with DOM-level check for any room card that lacks a carousel or shows a "Find available dates" button
-  const domCards: { name: string; unavailableDom: boolean; text: string }[] = await page.evaluate(() => {
-    const cards = Array.from(document.querySelectorAll('.room-type, .content-box, [id*="roomType"]'));
-    return cards.map((c) => {
-      const h = c.querySelector('h1, h2, h3, h4, .room-title, .room-name');
-      const name = (h?.textContent || '').trim();
-      const cardTxt = (c as HTMLElement).innerText || '';
-      const btns = Array.from(c.querySelectorAll('button')).map((b) => (b.textContent || '').trim());
-      const hasFindDates = btns.some((b) => /find available dates/i.test(b));
-      const hasUnavailableText = /are unavailable|not available|sold out/i.test(cardTxt);
-      return { name, unavailableDom: hasFindDates || hasUnavailableText, text: cardTxt };
-    }).filter((x) => x.name.length > 1);
-  }).catch(() => []);
+  page.on?.('response', onResponse);
+  try {
+    await page.goto(directBookUrl(date, addDays(date, 1)), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForFunction(
+      () => /Cost for|are unavailable|find available dates|Booking summary/i.test(document.body?.innerText || ''),
+      null,
+      { timeout: 30000 }
+    ).catch(() => {});
+    await page.waitForTimeout(1500);
 
-  const byCode = new Map<string, DirectRoom>();
-  for (const r of parsed) {
-    if (r.code) byCode.set(r.code, r);
-  }
+    const text: string = await page.locator('main').first().innerText({ timeout: 10000 }).catch(async () => page.evaluate(() => document.body.innerText || ''));
+    const parsed = parseDirectBook(text);
 
-  for (const dc of domCards) {
-    const code = roomCodeFor(dc.name);
-    if (!code) continue;
-    const existing = byCode.get(code);
-    if (existing) {
-      if (dc.unavailableDom) existing.available = false;
-    } else {
-      const prices = [...dc.text.matchAll(/\b(USD|EUR|EGP|GBP)\s?([\d,]+(?:\.\d+)?)/g)]
-        .map((p) => ({ cur: p[1], cents: Math.round(Number(p[2].replace(/,/g, '')) * 100) }))
-        .filter((p) => p.cents > 0);
-      const best = prices.sort((a, b) => a.cents - b.cents)[0];
-      const lines = dc.text.split('\n').map((l) => l.trim()).filter(Boolean);
-      byCode.set(code, {
-        name: dc.name,
-        code,
-        available: !dc.unavailableDom && !!best,
-        priceCents: best?.cents ?? null,
-        currency: best?.cur ?? 'USD',
-        rate: !dc.unavailableDom ? lines.find((l) => !/^skip to|^more info|^select$/i.test(l) && !/cancell|deposit/i.test(l)) ?? null : null,
-        cancellation: lines.find((l) => /cancell|refundable/i.test(l)) ?? null,
-        deposit: lines.find((l) => /deposit/i.test(l)) ?? null,
-      });
+    // Supplement with DOM-level check for availability AND exact dorm bed dropdown options (#aria-owns / local options)
+    const domCards: { name: string; unavailableDom: boolean; text: string; comboMax: number | null }[] = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll('.room-type, .content-box, [id*="roomType"]'));
+      return cards.map((c) => {
+        const h = c.querySelector('h1, h2, h3, h4, .room-title, .room-name');
+        const name = (h?.textContent || '').trim();
+        const cardTxt = (c as HTMLElement).innerText || '';
+        const btns = Array.from(c.querySelectorAll('button')).map((b) => (b.textContent || '').trim());
+        const hasFindDates = btns.some((b) => /find available dates/i.test(b));
+        const hasUnavailableText = /are unavailable|not available|sold out/i.test(cardTxt);
+
+        let maxBeds = 0;
+        const combos = Array.from(c.querySelectorAll('[role="combobox"], input.input-target, select'));
+        for (const el of combos) {
+          const owns = el.getAttribute('aria-owns') || el.getAttribute('aria-controls');
+          const menu = owns ? document.getElementById(owns) : null;
+          const optNodes = [
+            ...(menu ? Array.from(menu.querySelectorAll('[role="option"], li, div')) : []),
+            ...Array.from((el.closest('.dropdown, .select, .el-select') || el.parentElement || c).querySelectorAll('[role="option"], li, option')),
+          ];
+          for (const o of optNodes) {
+            const m = (o.textContent || '').trim().match(/^(\d+)\s*(?:bed|room)?s?\b/i);
+            if (m) {
+              const n = parseInt(m[1], 10);
+              if (n > 0 && n <= 40 && n > maxBeds) maxBeds = n;
+            }
+          }
+        }
+
+        return {
+          name,
+          unavailableDom: hasFindDates || hasUnavailableText,
+          text: cardTxt,
+          comboMax: maxBeds > 0 ? maxBeds : null,
+        };
+      }).filter((x) => x.name.length > 1);
+    }).catch(() => []);
+
+    // Map GraphQL roomTypeId -> room code -> exact available units
+    const gqlUnitsByCode = new Map<string, number>();
+    if (gqlRoomTypes.length && gqlQuoteSets.length) {
+      const idToCode = new Map<string, string>();
+      for (const rt of gqlRoomTypes) {
+        const code = roomCodeFor(rt.name);
+        if (code) idToCode.set(rt.uuid, code);
+      }
+      for (const qs of gqlQuoteSets) {
+        const code = idToCode.get(qs.roomTypeId);
+        if (code) {
+          const prev = gqlUnitsByCode.get(code);
+          gqlUnitsByCode.set(code, prev == null ? qs.available : Math.max(prev, qs.available));
+        }
+      }
     }
-  }
 
-  const finalRooms = [...byCode.values(), ...parsed.filter((r) => !r.code)];
+    const domUnitsByCode = new Map<string, number>();
+    const byCode = new Map<string, DirectRoom>();
+    for (const r of parsed) {
+      if (r.code) byCode.set(r.code, r);
+    }
 
-  // If the page loaded validly (at least 5 known rooms present), any known room in ROOMS completely omitted
-  // from the page on this date is marked unavailable so stale availability never lingers.
-  if (byCode.size >= 5) {
-    for (const [canonicalName, code] of Object.entries(ROOMS)) {
-      if (!byCode.has(code)) {
-        finalRooms.push({
-          name: canonicalName,
+    for (const dc of domCards) {
+      const code = roomCodeFor(dc.name);
+      if (!code) continue;
+      if (dc.comboMax != null && dc.comboMax > 0) {
+        const prev = domUnitsByCode.get(code);
+        domUnitsByCode.set(code, prev == null ? dc.comboMax : Math.max(prev, dc.comboMax));
+      }
+      const existing = byCode.get(code);
+      if (existing) {
+        if (dc.unavailableDom) existing.available = false;
+      } else {
+        const prices = [...dc.text.matchAll(/\b(USD|EUR|EGP|GBP)\s?([\d,]+(?:\.\d+)?)/g)]
+          .map((p) => ({ cur: p[1], cents: Math.round(Number(p[2].replace(/,/g, '')) * 100) }))
+          .filter((p) => p.cents > 0);
+        const best = prices.sort((a, b) => a.cents - b.cents)[0];
+        const lines = dc.text.split('\n').map((l) => l.trim()).filter(Boolean);
+        const isAvail = !dc.unavailableDom && !!best;
+        byCode.set(code, {
+          name: dc.name.replace(/\s+(bed|room)s?\s*$/i, ''),
           code,
-          available: false,
-          priceCents: null,
-          currency: 'USD',
-          rate: null,
-          cancellation: null,
-          deposit: null,
+          available: isAvail,
+          unitsLeft: isAvail ? null : 0,
+          priceCents: best?.cents ?? null,
+          currency: best?.cur ?? 'USD',
+          rate: !dc.unavailableDom ? lines.find((l) => !/^skip to|^more info|^select$/i.test(l) && !/cancell|deposit/i.test(l)) ?? null : null,
+          cancellation: lines.find((l) => /cancell|refundable/i.test(l)) ?? null,
+          deposit: lines.find((l) => /deposit/i.test(l)) ?? null,
         });
       }
     }
-  }
 
-  return finalRooms;
+    // Resolve authoritative unitsLeft for every room using both DOM combobox options and GraphQL quoteSets
+    for (const [code, room] of byCode.entries()) {
+      const gqlU = gqlUnitsByCode.get(code);
+      const domU = domUnitsByCode.get(code);
+      if (!room.available || gqlU === 0) {
+        room.available = false;
+        room.unitsLeft = 0;
+      } else if (domU != null && gqlU != null) {
+        room.unitsLeft = Math.min(domU, gqlU);
+      } else if (domU != null) {
+        room.unitsLeft = domU;
+      } else if (gqlU != null) {
+        room.unitsLeft = gqlU;
+      } else {
+        // Available single-unit private room
+        room.unitsLeft = 1;
+      }
+      if (room.unitsLeft !== null && room.unitsLeft <= 0) {
+        room.available = false;
+        room.unitsLeft = 0;
+      }
+    }
+
+    const finalRooms = [...byCode.values(), ...parsed.filter((r) => !r.code)];
+
+    // If the page loaded validly (at least 5 known rooms present), any known room in ROOMS completely omitted
+    // from the page on this date is marked unavailable so stale availability never lingers.
+    if (byCode.size >= 5) {
+      for (const [canonicalName, code] of Object.entries(ROOMS)) {
+        if (!byCode.has(code)) {
+          finalRooms.push({
+            name: canonicalName,
+            code,
+            available: false,
+            unitsLeft: 0,
+            priceCents: null,
+            currency: 'USD',
+            rate: null,
+            cancellation: null,
+            deposit: null,
+          });
+        }
+      }
+    }
+
+    return finalRooms;
+  } finally {
+    page.off?.('response', onResponse);
+  }
 }
 
 export async function saveNight(date: string, rooms: DirectRoom[]) {
   for (const r of rooms) {
     if (!r.code) continue;
-    await q(`INSERT INTO direct_prices(stay_date,room_code,room_name,available,price_cents,currency,rate_name,cancellation,deposit,checked_at)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now())
+    const unitsLeft = !r.available ? 0 : r.unitsLeft;
+    await q(`INSERT INTO direct_prices(stay_date,room_code,room_name,available,units_left,price_cents,currency,rate_name,cancellation,deposit,checked_at)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
              ON CONFLICT (stay_date,room_code) DO UPDATE SET room_name=EXCLUDED.room_name, available=EXCLUDED.available,
+               units_left=COALESCE(EXCLUDED.units_left, CASE WHEN NOT EXCLUDED.available THEN 0 ELSE direct_prices.units_left END),
                price_cents=COALESCE(EXCLUDED.price_cents, direct_prices.price_cents), currency=EXCLUDED.currency, rate_name=EXCLUDED.rate_name,
                cancellation=EXCLUDED.cancellation, deposit=EXCLUDED.deposit, checked_at=now()`,
-      [date, r.code, r.name, r.available, r.priceCents, r.currency, r.rate, r.cancellation, r.deposit]);
+      [date, r.code, r.name, r.available, unitsLeft, r.priceCents, r.currency, r.rate, r.cancellation, r.deposit]);
   }
 }
 
@@ -289,34 +400,45 @@ export async function readDirectBook(
 }
 
 /** Fresh direct-book prices for one night, by room code. */
-export async function directPricesFor(date: string): Promise<Record<string, { available: boolean; priceCents: number | null; currency: string; cancellation: string | null; deposit: string | null }>> {
+export async function directPricesFor(date: string): Promise<Record<string, { available: boolean; unitsLeft: number | null; priceCents: number | null; currency: string; cancellation: string | null; deposit: string | null }>> {
   const rows = await q<any>(`
     SELECT DISTINCT ON (room_code)
-      room_code, available, price_cents, currency, cancellation, deposit
+      room_code, available, units_left, price_cents, currency, cancellation, deposit
     FROM direct_prices
     WHERE stay_date=$1
     ORDER BY room_code, checked_at DESC
   `, [date]).catch(() => []);
-  return Object.fromEntries(rows.map((r: any) => [r.room_code, { available: r.available, priceCents: r.price_cents == null ? null : Number(r.price_cents), currency: r.currency, cancellation: r.cancellation, deposit: r.deposit }]));
+  return Object.fromEntries(rows.map((r: any) => [r.room_code, {
+    available: r.available,
+    unitsLeft: r.units_left == null ? null : Number(r.units_left),
+    priceCents: r.price_cents == null ? null : Number(r.price_cents),
+    currency: r.currency,
+    cancellation: r.cancellation,
+    deposit: r.deposit,
+  }]));
 }
 
 /**
  * Prices for the home page room cards (whole units, the currency they were read in), by room code: the booking
  * engine first; Hostelworld (cached) for any room the booking engine has nothing fresh for.
  */
-export async function homeRoomPrices(date: string) {
+export async function homeRoomPrices(date: string, guests = 1) {
   const { readCachedRates, getDefaultRates } = await import('./hostelworld-sync');
   const hw = readCachedRates()?.rooms ?? getDefaultRates().rooms;
   const direct = await directPricesFor(date);
   const out: Record<string, { price: number; currency: string; available: boolean; bedsAvailable: number | null; status: 'available' | 'few_left' | 'sold_out'; source: string }> = {};
   for (const [code, h] of Object.entries(hw ?? {})) out[code] = { price: h.price, currency: h.currency || 'USD', available: h.available, bedsAvailable: h.bedsAvailable, status: h.status, source: 'hostelworld' };
   for (const [code, r] of Object.entries(direct)) {
+    const isDorm = code.includes('dorm');
+    const needed = isDorm ? Math.max(1, guests) : 1;
+    const enoughUnits = r.unitsLeft == null ? true : r.unitsLeft >= needed;
+    const isAvail = r.available && enoughUnits && (r.unitsLeft == null || r.unitsLeft > 0);
     out[code] = {
       price: r.priceCents != null ? Math.round(r.priceCents / 100) : out[code]?.price ?? 0,
       currency: r.priceCents != null ? r.currency : out[code]?.currency ?? 'USD',
-      available: r.available,
-      bedsAvailable: null,
-      status: r.available ? 'available' : 'sold_out',
+      available: isAvail,
+      bedsAvailable: r.unitsLeft,
+      status: !isAvail ? 'sold_out' : (isDorm && r.unitsLeft != null && r.unitsLeft <= 2 ? 'few_left' : 'available'),
       source: 'direct_book',
     };
   }

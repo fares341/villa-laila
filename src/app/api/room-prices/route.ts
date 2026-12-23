@@ -33,5 +33,5 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ date, rooms: await homeRoomPrices(date) });
+  return NextResponse.json({ date, rooms: await homeRoomPrices(date, guests) });
 }

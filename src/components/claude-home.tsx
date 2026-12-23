@@ -595,6 +595,7 @@ export function ClaudeHome({ lang = 'en', community = null, view, initialRates, 
       if (dorm && beds && beds <= 2) return isAr ? `متبقي ${beds} بس · ${range}` : `Only ${beds} left · ${range}`;
       return range ? (isAr ? `متاح ${range}` : `Free on ${range}`) : (isAr ? 'متاح' : 'Available');
     }
+    if (dorm && beds && beds > 0) return isAr ? `متبقي ${beds} سرير فقط${range ? ` · ${range}` : ''}` : `Only ${beds} bed${beds === 1 ? '' : 's'} left${range ? ` · ${range}` : ''}`;
     if (next) return isAr ? `متاح من ${shortDay(next)}` : `Free from ${shortDay(next)}`;
     return range ? (isAr ? `مكتمل ${range} · جرّب تواريخ تانية` : `Full on ${range} · try other dates`) : (isAr ? 'جرّب تواريخ تانية' : 'Try other dates');
   };

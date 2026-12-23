@@ -62,7 +62,7 @@ export async function availabilityFor(checkIn: string, checkOut: string, guests:
   const direct = await q<any>(`
     WITH latest_direct AS (
       SELECT DISTINCT ON (room_code, stay_date)
-        room_code, stay_date, available, cancellation, deposit
+        room_code, stay_date, available, units_left, cancellation, deposit
       FROM direct_prices
       WHERE stay_date >= $1::date AND stay_date < $2::date
       ORDER BY room_code, stay_date, checked_at DESC
@@ -70,6 +70,7 @@ export async function availabilityFor(checkIn: string, checkOut: string, guests:
     SELECT room_code,
            count(*)::int AS n,
            bool_and(available) AS ok,
+           min(units_left)::int AS min_units_left,
            min(cancellation) AS cancellation,
            min(deposit) AS deposit
     FROM latest_direct
@@ -86,15 +87,18 @@ export async function availabilityFor(checkIn: string, checkOut: string, guests:
       try { const qt = await quote(c, t.id, checkIn, checkOut, picked.length); perUnit = qt.perUnitCents; total = qt.totalCents; demo = qt.demo; }
       catch (e) { if (e instanceof BookingError && e.code === 'NO_RATE') missing = true; else throw e; }
     }
-    // Strictly require that EVERY single night of the stay is recorded in direct_prices AND is available:
-    const isClosedOnline = !dd || dd.n !== nights || !dd.ok;
-    const canFit = !!picked && !missing && perUnit !== null && !isClosedOnline;
+    const onlineUnitsLeft: number | null = dd && dd.min_units_left != null ? Math.max(0, Number(dd.min_units_left)) : null;
+    const effectiveFreeCount = onlineUnitsLeft != null ? Math.min(free.length, onlineUnitsLeft) : free.length;
+    // Strictly require that EVERY single night of the stay is recorded in direct_prices, is available, AND has enough beds/units left on Little Hotelier:
+    const isClosedOnline = !dd || dd.n !== nights || !dd.ok || (onlineUnitsLeft !== null && onlineUnitsLeft <= 0);
+    const hasEnoughOnlineUnits = !picked ? false : (onlineUnitsLeft === null || onlineUnitsLeft >= picked.length);
+    const canFit = !!picked && hasEnoughOnlineUnits && !missing && perUnit !== null && !isClosedOnline;
     out.push({
       roomTypeId: t.id, code: t.code, kind: t.kind, name: t.name, description: t.description,
-      freeCount: free.length, canFit, nights, perUnitCents: perUnit, totalCents: total,
+      freeCount: isClosedOnline ? 0 : effectiveFreeCount, canFit, nights, perUnitCents: perUnit, totalCents: total,
       priceMissing: missing, demoPrice: demo, gender: t.gender, photos: t.photos ?? [], details: t.details ?? {},
       terms: dd ? { cancellation: dd.cancellation, deposit: dd.deposit } : null,
-      closedOnline: isClosedOnline || free.length === 0,
+      closedOnline: isClosedOnline || effectiveFreeCount === 0,
     });
   }
   return out;
