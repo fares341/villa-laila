@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
     : { title: 'Join our team', description: 'Work or volunteer at Villa Layla Hostel in Cairo.' };
 }
 
-/** "Join our team": reception job uses the built-in form; volunteering uses the Google Form. */
+/** "Join our team": native reception job & volunteer application forms (no Google Form). */
 export default async function JoinPage({ params, searchParams }: { params: Promise<{ lang: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { lang } = await params;
   if (!isSiteLang(lang)) notFound();
@@ -55,13 +55,13 @@ export default async function JoinPage({ params, searchParams }: { params: Promi
               <a href={`?as=volunteer#apply`} className={`jn-card ${kind === 'volunteer' ? 'on' : ''}`}>
                 <span className="jn-ic" aria-hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.1 5.2 3 1.6-1.9 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z" /></svg></span>
                 <b>{L('Volunteer', 'اتطوع معانا')}</b>
-                <span>{L('Help at the reception, with guests and at our events for a while. Tell us how long you can stay.', 'ساعدنا في الريسبشن ومع الضيوف وفي الإيفنتات لفترة. قولّنا تقدر تفضل قد إيه.')}</span>
+                <span>{L('Share your energy with us and our guests in Cairo — hosting events, content, art, reception, or garden care.', 'شاركنا طاقتك معانا ومع ضيوفنا في القاهرة — تنظيم إيفنتات، صناعة محتوى، رسم، ريسبشن، أو الحديقة.')}</span>
               </a>
             </div>
           </div>
           <div className="evd-side">
             <aside className="evd-book" id="apply" aria-labelledby="applyH">
-              <h2 id="applyH">{kind === 'volunteer' ? L('Volunteer application', 'أبلكيشن التطوع') : L('Apply', 'قدّم دلوقتي')}</h2>
+              <h2 id="applyH">{kind === 'volunteer' ? L('Volunteer Application', 'أبلكيشن التطوع') : L('Apply', 'قدّم دلوقتي')}</h2>
               <JoinForm ar={ar} initialKind={kind} />
             </aside>
           </div>

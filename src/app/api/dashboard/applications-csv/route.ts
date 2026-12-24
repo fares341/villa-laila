@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 
 /** Job / volunteer applications as a spreadsheet (CSV). */
 export async function GET(req: Request) {
-  await requireUser('staff.view');
+  await requireUser('applications.view');
   const u = new URL(req.url);
   const rows = await listApplications({ kind: u.searchParams.get('kind') ?? undefined, status: u.searchParams.get('status') ?? undefined });
   return new Response('﻿' + appsCsv(rows), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="applications.csv"' } });

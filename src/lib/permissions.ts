@@ -32,6 +32,7 @@ const MAP: Record<string, Role[]> = {
   'frontdesk.use': ['owner', 'manager', 'receptionist'],
   'staff.manage': ['owner', 'manager'],
   'staff.view': ['owner', 'manager'],
+  'applications.view': ['owner', 'manager', 'event_manager'],
   'rate.override': ['owner', 'manager'],
   'comp.approve': ['owner', 'manager'],
   'channel.manage': ['owner', 'manager'],
