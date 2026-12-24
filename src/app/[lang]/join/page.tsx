@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
     : { title: 'Join our team', description: 'Work or volunteer at Villa Layla Hostel in Cairo.' };
 }
 
-/** "Join our team": a job at the reception or volunteering, with the application form (no Google Form). */
+/** "Join our team": reception job uses the built-in form; volunteering uses the Google Form. */
 export default async function JoinPage({ params, searchParams }: { params: Promise<{ lang: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { lang } = await params;
   if (!isSiteLang(lang)) notFound();
@@ -35,7 +35,7 @@ export default async function JoinPage({ params, searchParams }: { params: Promi
           </div>
         </section>
 
-        <div className="wrap evd-grid">
+        <div className={`wrap evd-grid ${kind === 'volunteer' ? 'jn-grid-vol' : ''}`}>
           <div className="evd-info">
             <div className="evd-about jn-about">
               <h2 className="evd-about-k">{L('Who we’re looking for', 'بندوّر على مين')}</h2>
@@ -61,7 +61,7 @@ export default async function JoinPage({ params, searchParams }: { params: Promi
           </div>
           <div className="evd-side">
             <aside className="evd-book" id="apply" aria-labelledby="applyH">
-              <h2 id="applyH">{L('Apply', 'قدّم دلوقتي')}</h2>
+              <h2 id="applyH">{kind === 'volunteer' ? L('Volunteer application', 'أبلكيشن التطوع') : L('Apply', 'قدّم دلوقتي')}</h2>
               <JoinForm ar={ar} initialKind={kind} />
             </aside>
           </div>

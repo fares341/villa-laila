@@ -1,6 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+
+export const VOLUNTEER_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeK66G0S3xFxfL1r3IN8Lr2Bz-IIrD_Td49duBXz5KTbZCxcw/viewform';
+export const VOLUNTEER_FORM_EMBED_URL = `${VOLUNTEER_FORM_URL}?embedded=true`;
 
 const ERR: Record<string, [string, string]> = {
   'invalid_input:name': ['Write your full name.', 'اكتب اسمك بالكامل.'],
@@ -18,16 +22,28 @@ const ERR: Record<string, [string, string]> = {
 };
 
 /**
- * The application form: the same questions as the villa's job form (name, date of birth, WhatsApp, e-mail,
- * languages, experience, why us, full/part time, rotating shifts, start date, anything else), plus "how long" for
- * volunteers. Job or volunteer is picked at the top.
+ * Job (receptionist) applications use the built-in form and are saved in the dashboard;
+ * volunteer applications use the villa's Google Form (embedded + direct link).
  */
 export function JoinForm({ ar, initialKind }: { ar: boolean; initialKind: 'job' | 'volunteer' }) {
   const L = (en: string, a: string) => (ar ? a : en);
+  const router = useRouter();
+  const pathname = usePathname();
   const [kind, setKind] = useState<'job' | 'volunteer'>(initialKind);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+
+  useEffect(() => {
+    setKind(initialKind);
+    setErr(null);
+  }, [initialKind]);
+
+  const pickKind = (k: 'job' | 'volunteer') => {
+    setKind(k);
+    setErr(null);
+    router.replace(`${pathname}?as=${k}#apply`, { scroll: false });
+  };
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -37,7 +53,7 @@ export function JoinForm({ ar, initialKind }: { ar: boolean; initialKind: 'job' 
     if (!availability.length) { setErr(L('Choose full-time and/or part-time.', 'اختار دوام كامل أو جزئي.')); return; }
     setBusy(true); setErr(null);
     try {
-      const body = { ...Object.fromEntries([...f.entries()].filter(([k]) => k !== 'availability')), availability, kind, lang: ar ? 'ar' : 'en' };
+      const body = { ...Object.fromEntries([...f.entries()].filter(([k]) => k !== 'availability')), availability, kind: 'job', lang: ar ? 'ar' : 'en' };
       const r = await fetch('/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => null);
       if (d?.ok) { setDone(String(f.get('fullName') || '').split(' ')[0]); document.getElementById('apply')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
@@ -45,6 +61,48 @@ export function JoinForm({ ar, initialKind }: { ar: boolean; initialKind: 'job' 
     } catch { setErr(L('No connection. Try again.', 'مفيش اتصال. جرب تاني.')); }
     setBusy(false);
   };
+
+  const kindPicker = (
+    <div className="jn-kind" role="radiogroup" aria-label={L('I want to', 'عايز')}>
+      {(['job', 'volunteer'] as const).map((k) => (
+        <label key={k} className={`cbx-opt ${kind === k ? 'on' : ''}`}>
+          <input type="radio" name="kindPick" checked={kind === k} onChange={() => pickKind(k)} />
+          <span>{k === 'job' ? L('Apply for a job (receptionist)', 'أقدّم على شغل (ريسبشن)') : L('Volunteer with us', 'أتطوع معاكم')}</span>
+        </label>
+      ))}
+    </div>
+  );
+
+  if (kind === 'volunteer') {
+    return (
+      <div className="evb jn-form jn-vol-box">
+        {kindPicker}
+        <p className="jn-vol-note">
+          {L('Fill in our volunteer application form below, or open it directly in a new tab.', 'املا فورم التطوع بالأسفل مباشرة، أو افتحه في صفحة جديدة.')}
+        </p>
+        <a
+          href={VOLUNTEER_FORM_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn btn-book evb-submit jn-ext-btn"
+        >
+          {L('Open volunteer form in new tab', 'افتح فورم التطوع في صفحة جديدة')}
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          </svg>
+        </a>
+        <iframe
+          src={VOLUNTEER_FORM_EMBED_URL}
+          title={L('Villa Layla volunteer application form', 'فورم التطوع في فيلا ليلى')}
+          className="jn-gframe"
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+        >
+          {L('Loading…', 'جاري التحميل…')}
+        </iframe>
+      </div>
+    );
+  }
 
   if (done) {
     return (
@@ -59,14 +117,7 @@ export function JoinForm({ ar, initialKind }: { ar: boolean; initialKind: 'job' 
   const field = (id: string, label: string, el: React.ReactNode) => <div className="evb-field"><label htmlFor={id}>{label}</label>{el}</div>;
   return (
     <form className="evb jn-form" onSubmit={submit}>
-      <div className="jn-kind" role="radiogroup" aria-label={L('I want to', 'عايز')}>
-        {(['job', 'volunteer'] as const).map((k) => (
-          <label key={k} className={`cbx-opt ${kind === k ? 'on' : ''}`}>
-            <input type="radio" name="kindPick" checked={kind === k} onChange={() => setKind(k)} />
-            <span>{k === 'job' ? L('Apply for a job (receptionist)', 'أقدّم على شغل (ريسبشن)') : L('Volunteer with us', 'أتطوع معاكم')}</span>
-          </label>
-        ))}
-      </div>
+      {kindPicker}
       <input name="website" tabIndex={-1} autoComplete="off" aria-hidden className="cbx-hp" />
       {field('jn-name', L('Full name', 'الاسم بالكامل'), <input id="jn-name" name="fullName" required minLength={2} maxLength={80} autoComplete="name" />)}
       {field('jn-birth', L('Date of birth', 'تاريخ الميلاد'), <input id="jn-birth" name="birthDate" type="date" required max={new Date().toISOString().slice(0, 10)} />)}
@@ -86,7 +137,6 @@ export function JoinForm({ ar, initialKind }: { ar: boolean; initialKind: 'job' 
         <label className="cbx-opt"><input type="radio" name="rotatingShifts" value="no" /> <span>{L('No', 'لأ')}</span></label>
       </fieldset>
       {field('jn-start', L('When can you start?', 'تقدر تبدأ إمتى؟'), <input id="jn-start" name="startWhen" required maxLength={120} placeholder={L('e.g. right away, 1 December', 'مثال: على طول، أول ديسمبر')} />)}
-      {kind === 'volunteer' && field('jn-stay', L('How long can you volunteer?', 'تقدر تتطوع قد إيه؟'), <input id="jn-stay" name="stayLength" required maxLength={120} placeholder={L('e.g. 1 month, 3 months', 'مثال: شهر، ٣ شهور')} />)}
       {field('jn-note', L('Anything else you’d like us to know? (optional)', 'حاجة تانية حابب تقولها؟ (اختياري)'), <textarea id="jn-note" name="note" rows={3} maxLength={2000} />)}
       {err && <p className="form-msg evb-err" role="alert">{err}</p>}
       <button type="submit" className={`btn btn-book evb-submit ${busy ? 'loading' : ''}`} disabled={busy} aria-busy={busy}>{busy ? L('Sending…', 'بنبعت…') : L('Send my application', 'ابعت طلبي')}</button>
