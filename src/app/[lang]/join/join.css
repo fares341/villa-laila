@@ -16,8 +16,13 @@
 .jn-vol-box { display: grid; gap: 14px; }
 .jn-vol-note { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--color-text-secondary); }
 .jn-ext-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
-.jn-gframe { display: block; width: 100%; height: 980px; border: 1.5px solid var(--color-border); border-radius: var(--r-sm); background: #fff; }
-@media (max-width: 640px) { .jn-gframe { height: 78vh; min-height: 560px; } }
+.jn-gframe { display: block; width: 100%; height: 980px; border: 0; border-radius: var(--r-sm); background: #fff; }
+@media (max-width: 640px) {
+  .jn-grid-vol { padding-inline: 10px; }
+  .jn-grid-vol .evd-info { padding-inline: 10px; }
+  .jn-grid-vol .evd-book { padding: 16px 10px; }
+  .jn-gframe { height: 80vh; min-height: 600px; }
+}
 .cbx-q { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
 .cbx-q legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: var(--color-primary); letter-spacing: .04em; text-transform: uppercase; }
 .cbx-q legend small { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--color-text-secondary); }
